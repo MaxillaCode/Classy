@@ -98,6 +98,11 @@ class SubsonicSyncProvider private constructor(context: Context) {
         get() = prefs.getBoolean("downloads_paused", false)
         set(v) { prefs.edit().putBoolean("downloads_paused", v).apply() }
 
+    /** A sync removes the downloads that the server does not have any more. */
+    var removesGone: Boolean
+        get() = prefs.getBoolean("removes_gone", true)
+        set(v) { prefs.edit().putBoolean("removes_gone", v).apply() }
+
     /** The server gets the plays of its songs (Aurral sends them on to ListenBrainz). */
     var scrobbles: Boolean
         get() = prefs.getBoolean("scrobbles", true)

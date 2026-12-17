@@ -78,6 +78,13 @@ class ServerDownloads private constructor(context: Context) {
     /** The server song that the file [track] is a download of, or null. */
     fun songAt(track: File): ServerSong? = if (track.path.contains("/Music/$FOLDER/")) store()?.songAt(track.path) else null
 
+    /** The free bytes of the storage of the downloads, or null when it cannot be read. */
+    fun freeBytes(): Long? = try {
+        ApiCompat.availableBytes(StatFs(musicDir().parent))
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
     fun isOnline(): Boolean {
         val net = (app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)?.activeNetworkInfo
         return net != null && net.isConnected
@@ -135,7 +142,7 @@ class ServerDownloads private constructor(context: Context) {
                 post(songs = false)
                 SyncLocks.hold(app, "Classy:ServerSync", SYNC_LOCK_MS) {
                     val client = provider.client()
-                    DownloadSync.run(store, SubsonicLibrary { method, params -> client.call(method, *params) }, System.currentTimeMillis())
+                    DownloadSync.run(store, SubsonicLibrary { method, params -> client.call(method, *params) }, System.currentTimeMillis(), provider.removesGone)
                     store.save()
                 }
                 provider.lastSync = System.currentTimeMillis()

@@ -109,6 +109,10 @@ class SubsonicUiController(
             ServerAutoSync.evaluate(activity.applicationContext)
             refresh()
         }
+        rows += value(localize("Remove Deleted"), onOff(p.removesGone, localize)) {
+            p.removesGone = !p.removesGone
+            refresh()
+        }
         rows += RowSpec(
             localize("Last Synced") + ": " +
                 if (p.lastSync > 0) SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(p.lastSync)) else localize("Never"),

@@ -132,18 +132,19 @@ class DownloadStore(val dir: File, private val server: String) {
 
     /**
      * The server has [content] for the list [key] now. New songs go in the queue. A song that is gone stays for one more
-     * sync, because a server can miss songs for a moment. An empty answer for a list with songs changes nothing.
+     * sync, because a server can miss songs for a moment, or for good when not [removes]. An empty answer for a list with songs changes nothing.
      */
     @Synchronized
-    fun sync(key: String, content: List<ServerSong>, now: Long) {
+    fun sync(key: String, content: List<ServerSong>, now: Long, removes: Boolean = true) {
         if (content.isEmpty()) return
         keepMoved(lists[key]?.songs.orEmpty(), content)
         val old = lists[key] ?: return // removed while the server answered
         for (s in content) want(s, now)
         val ids = content.map { it.id }.distinct()
         val gone = old.songs - ids.toSet()
-        val stay = gone.filter { it !in old.missing }
-        lists[key] = old.copy(songs = ids + stay, missing = stay.toSet(), misses = 0)
+        val stay = if (removes) gone.filter { it !in old.missing } else gone
+        // Not counted while nothing is removed: turning it on later starts with the first time
+        lists[key] = old.copy(songs = ids + stay, missing = if (removes) stay.toSet() else emptySet(), misses = 0)
         dropUnwantedEntries()
     }
 

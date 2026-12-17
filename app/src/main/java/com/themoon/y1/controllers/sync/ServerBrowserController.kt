@@ -18,6 +18,7 @@ import com.themoon.y1.lists.RowLook
 import com.themoon.y1.lists.RowSpec
 import com.themoon.y1.managers.AudioPlayerManager
 import com.themoon.y1.managers.Plurals
+import com.themoon.y1.managers.Texts
 import com.themoon.y1.managers.Unplayable
 import com.themoon.y1.navigation.ScreenState
 import com.themoon.y1.navigation.ServerLevel
@@ -206,6 +207,9 @@ class ServerBrowserController(
                     else -> downloads.start(byUser = true)
                 }
             })
+        }
+        downloads.freeBytes()?.let {
+            rows += RowSpec(Texts.format(localize, "%s Free", JellyfinLabels.formatSize(it)), RowLook.INFO, key = "\u0000free")
         }
         for (list in lists.sortedBy { it.kind }) {
             val name = if (list.kind == DownloadList.Kind.SONGS) localize("Songs") else list.name

@@ -104,6 +104,19 @@ class DownloadSyncTest {
     }
 
     @Test
+    fun withRemoveDeletedOff_newSongsCome_andNothingGoes() {
+        store.put(PLAYLIST, "p", "Road", "", listOf(song("1"), song("2")), 1, auto = true)
+        store.put(ALBUM, "a", "Album", "", listOf(song("5")), 1)
+        store.putSong(song("song:7"), 1)
+        lists["p"] = listOf(song("2"), song("3"))
+        repeat(3) { DownloadSync.run(store, library, 1, removes = false) }
+        assertEquals(listOf("2", "3", "1"), songsOf(PLAYLIST, "p"))
+        assertEquals(0 to 5, store.counts())
+        sync() // on again: the first time
+        assertEquals(listOf("2", "3", "1"), songsOf(PLAYLIST, "p"))
+    }
+
+    @Test
     fun aDeletedAlbum_goesTheSecondTime() {
         store.put(ALBUM, "a", "Album", "", listOf(song("1")), 1)
         sync()
