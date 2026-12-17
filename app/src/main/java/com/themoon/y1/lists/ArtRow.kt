@@ -82,7 +82,15 @@ class ArtRow private constructor(context: Context, inListView: Boolean) {
         layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { leftMargin = dp(8) }
     }
 
+    /** The box at the left while the user selects rows ([setSelected]). */
+    private val box = ImageView(context).apply {
+        visibility = View.GONE
+        layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { rightMargin = dp(8) }
+    }
+    private var boxShows: Boolean? = null
+
     init {
+        view.addView(box)
         view.addView(image)
         val text = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -104,6 +112,16 @@ class ArtRow private constructor(context: Context, inListView: Boolean) {
         check.visibility = if (here) View.VISIBLE else View.GONE
     }
 
+    /** Shows the box at the left, with a check when [selected]; null shows no box. */
+    fun setSelected(selected: Boolean?) {
+        if (selected == boxShows) return
+        boxShows = selected
+        box.visibility = if (selected == null) View.GONE else View.VISIBLE
+        if (selected == null) return
+        val icon = if (selected) TablerIcons.CHECKBOX else TablerIcons.SQUARE
+        box.setImageBitmap(TablerIcons.render(icon, dp(24), if (selected) CHECK_GREEN else BOX_GREY))
+    }
+
     /** Grey: a song that the player cannot play. [bind] takes it away. */
     fun setGrey(grey: Boolean) {
         val alpha = if (grey) GREY_ALPHA else 1f
@@ -113,6 +131,7 @@ class ArtRow private constructor(context: Context, inListView: Boolean) {
     /** Sets the texts; an empty [line2] shows no second line. The image stays: set it with [image]. */
     fun bind(line1: String, line2: String, right: String? = null) {
         setHere(false)
+        setSelected(null)
         setGrey(false)
         title.text = line1
         subtitle.text = line2
@@ -164,6 +183,7 @@ class ArtRow private constructor(context: Context, inListView: Boolean) {
         const val HEIGHT_DP = 64
 
         private const val CHECK_GREEN = 0xFF34C759.toInt()
+        private const val BOX_GREY = 0xFF8E8E93.toInt()
 
         /** Of the texts and the image of a row that cannot play. */
         const val GREY_ALPHA = 0.35f

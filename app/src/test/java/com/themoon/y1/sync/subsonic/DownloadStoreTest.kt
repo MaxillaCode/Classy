@@ -46,6 +46,43 @@ class DownloadStoreTest {
     }
 
     @Test
+    fun onlyTheListsWithSongsToCome_wait_andSingleSongsCanLeaveTheQueue() {
+        val s = store()
+        s.put(ALBUM, "al", "Album", "", listOf(song("1"), song("2")), 1)
+        s.put(PLAYLIST, "p", "List", "", listOf(song("1")), 1)
+        s.putSong(song("3"), 1)
+        s.putSong(song("4"), 1)
+        s.finish(song("1"))
+        s.finish(song("3"))
+        assertEquals(listOf("al" to 1, "" to 1), s.waiting().map { it.first.id to it.second })
+        s.removeWaitingSongs()
+        assertEquals(listOf("al" to 1), s.waiting().map { it.first.id to it.second })
+        assertTrue(s.isSingle("3"))
+        assertFalse(s.isSingle("4"))
+        s.finish(song("2"))
+        assertEquals(0, s.waiting().size)
+    }
+
+    @Test
+    fun theSelection_isInTheOrderOfTheList_withNoSongTwice() {
+        val rows = listOf("1", "2", "1", "3").map { ServerRow("T$it", song = song(it)) }
+        val artist = ServerRow("X", opens = ServerLevel.Artist("x", "X"))
+        val album = ServerRow("A", cover = "c", opens = ServerLevel.Album("1", "A"))
+        val sel = ServerSelection(ServerLevel.Songs)
+        sel.toggle(rows[3])
+        sel.toggle(rows[0])
+        sel.toggle(artist)
+        assertEquals(2, sel.count)
+        assertFalse(album in sel)
+        assertEquals(listOf("1", "3"), sel.of(rows).map { it.song!!.id })
+        sel.toggle(rows[2])
+        assertEquals(listOf("3"), sel.of(rows).map { it.song!!.id })
+        sel.clear()
+        sel.selectAll(rows + album) { it.song?.id == "2" }
+        assertEquals(listOf("1", "3", null), sel.of(rows + album).map { it.song?.id })
+    }
+
+    @Test
     fun aSongInTwoLists_goesOnlyWithTheLast() {
         val s = store()
         s.put(ALBUM, "al", "Album", "", listOf(song("1"), song("2")), 1)

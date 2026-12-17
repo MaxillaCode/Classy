@@ -295,6 +295,16 @@ class DownloadStore(val dir: File, private val server: String) {
     @Synchronized
     fun counts(): Pair<Int, Int> = wanted().let { w -> countOf(w.toList()) to w.size }
 
+    /** The lists with songs that are not here yet, with the number of these songs. */
+    @Synchronized
+    fun waiting(): List<Pair<DownloadList, Int>> = lists.values.map { it to it.songs.size - countOf(it.songs) }.filter { it.second > 0 }
+
+    /** Takes the single songs that are not here yet out of the queue. Those that are here stay. */
+    @Synchronized
+    fun removeWaitingSongs() {
+        for (id in lists[DownloadList.SONGS_KEY]?.songs.orEmpty()) if (!has(id)) removeSong(id)
+    }
+
     @Synchronized
     fun failedCount(): Int = songs.values.count { it.file.isEmpty() && it.error.isNotEmpty() }
 

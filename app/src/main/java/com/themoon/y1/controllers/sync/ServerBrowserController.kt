@@ -25,6 +25,7 @@ import com.themoon.y1.navigation.NavigationManager
 import com.themoon.y1.navigation.ScreenState
 import com.themoon.y1.navigation.ServerLevel
 import com.themoon.y1.sync.subsonic.CompleteAlbums
+import com.themoon.y1.sync.subsonic.DownloadError
 import com.themoon.y1.sync.subsonic.DownloadList
 import com.themoon.y1.sync.subsonic.DownloadStore
 import com.themoon.y1.sync.subsonic.OfflineLibrary
@@ -35,6 +36,7 @@ import com.themoon.y1.sync.subsonic.ServerLibrary
 import com.themoon.y1.sync.subsonic.ServerListCache
 import com.themoon.y1.sync.subsonic.ServerRow
 import com.themoon.y1.sync.subsonic.ServerRows
+import com.themoon.y1.sync.subsonic.ServerSelection
 import com.themoon.y1.sync.subsonic.ServerSong
 import com.themoon.y1.sync.subsonic.ServerStreams
 import com.themoon.y1.sync.subsonic.SubsonicCovers
@@ -43,6 +45,7 @@ import com.themoon.y1.sync.subsonic.SubsonicSyncProvider
 import com.themoon.y1.sync.subsonic.subsonicErrorText
 import com.themoon.y1.views.Notice
 import java.io.File
+import java.io.IOException
 
 /**
  * Main menu → Aurral: the playlists, artists, albums and favorites of the Subsonic server. Each list is a back-stack
@@ -80,6 +83,9 @@ class ServerBrowserController(
     /** The rows of the offline list that shows, or null for a list of the server or a menu. */
     private var offlineShown: List<ServerRow>? = null
 
+    /** The rows that the user selects to download them together, or null. */
+    private var selection: ServerSelection? = null
+
     /** The albums that Cover Flow shows ([ScreenState.ServerCoverFlow]). */
     val coverFlow = ServerAlbumFlow()
 
@@ -94,6 +100,8 @@ class ServerBrowserController(
     override fun onEnter(state: ScreenState) {
         val level = (state as? ScreenState.Server)?.level ?: ServerLevel.Root
         shown = level
+        // The selection stays only while its options (an action screen) show over the list
+        if (selection?.level != level || NavigationManager.getInstance().previousScreen !is ScreenState.Settings) selection = null
         adapter = null
         offlineShown = null
         downloads.onChange = ::onDownloadsChanged
@@ -145,6 +153,25 @@ class ServerBrowserController(
         screen.clear()
     }
 
+    override fun title(): String? = selection?.let { Plurals.format(localize, "%d Selected", it.count) } ?: screen.title
+
+    /** Back first ends the selection. */
+    override fun onBackPressed(): Boolean {
+        if (selection == null) return false
+        setSelection(null)
+        return true
+    }
+
+    private fun setSelection(new: ServerSelection?) {
+        selection = new
+        showSelection()
+    }
+
+    private fun showSelection() {
+        adapter?.refreshMarks()
+        MainActivity.instance?.refreshStatusBarTitle()
+    }
+
     override fun onThemeChanged() {
         shown?.let { onEnter(ScreenState.Server(it)) }
     }
@@ -178,7 +205,7 @@ class ServerBrowserController(
                     val row = menuRow(it)
                     if (it == ServerLevel.Albums) listOf(row, RowSpec(localize("Cover Flow"), onClick = { openCoverFlow() })) else listOf(row)
                 } + listOf(
-                    RowSpec(localize("Downloads"), RowLook.VALUE, value = if (here == all) "$here" else "$here/$all",
+                    RowSpec(localize("Downloads"), RowLook.VALUE, value = if (here == all) "" else "${all - here}",
                         opens = true, onClick = { open(ScreenState.Server(ServerLevel.Downloads)) }),
                     RowSpec(localize("Offline Mode"), RowLook.VALUE, value = onOff(provider.offline, localize), onClick = { toggleOffline() }),
                     settings
@@ -248,7 +275,7 @@ class ServerBrowserController(
         screen.update(ListSpec(titleOf(ServerLevel.Root), menuRows(ServerLevel.Root)!!))
     }
 
-    /** The state of the queue, then the downloaded playlists and albums. */
+    /** The state of the queue, then the playlists and albums with songs that are still to come. */
     private fun downloadRows(): List<RowSpec> {
         val store = downloads.store()
         val lists = store?.lists().orEmpty()
@@ -261,7 +288,7 @@ class ServerBrowserController(
         if (downloads.isSyncing) rows += RowSpec(localize("Syncing..."), RowLook.INFO, key = "\u0000syncing")
         else rows += RowSpec(localize("Sync Now"), key = "\u0000sync", onClick = { syncNow() })
         if (status.isRunning) {
-            rows += RowSpec("$here/$all • ${status.title}", RowLook.INFO, key = "\u0000now", progress = status.percent.takeIf { it >= 0 })
+            rows += RowSpec(status.title, RowLook.INFO, key = "\u0000now", progress = status.percent.takeIf { it >= 0 })
             rows += RowSpec(localize("Stop Downloads"), key = "\u0000queue", onClick = { downloads.stop() })
         } else {
             status.error?.let { rows += RowSpec(subsonicErrorText(it, localize), RowLook.INFO, key = "\u0000error") }
@@ -276,12 +303,19 @@ class ServerBrowserController(
                 }
             })
         }
+        if (here < all) rows += RowSpec(Plurals.format(localize, "%d Songs left", all - here), RowLook.INFO, key = "\u0000left")
+        else if (!status.isRunning) rows += RowSpec(localize("Nothing is downloading."), RowLook.INFO, key = "\u0000none")
+        for ((list, left) in store.waiting().sortedBy { it.first.kind }) {
+            rows += if (list.kind == DownloadList.Kind.SONGS) {
+                RowSpec(localize("Songs"), RowLook.VALUE, value = "$left", key = list.key, onClick = { confirmCancelSongs() })
+            } else {
+                val auto = if (list.auto) " • " + localize("Auto") else ""
+                RowSpec(list.name, RowLook.VALUE, value = "${list.songs.size - left}/${list.songs.size}$auto", key = list.key,
+                    onClick = { confirmRemove(list.name, list.key) })
+            }
+        }
         downloads.freeBytes()?.let {
             rows += RowSpec(Texts.format(localize, "%s Free", JellyfinLabels.formatSize(it)), RowLook.INFO, key = "\u0000free")
-        }
-        for (list in lists.sortedBy { it.kind }) {
-            val name = if (list.kind == DownloadList.Kind.SONGS) localize("Songs") else list.name
-            rows += RowSpec(name, RowLook.VALUE, value = "${store.countOf(list.songs)}/${list.songs.size}" + if (list.auto) " • " + localize("Auto") else "", key = list.key, onClick = { confirmRemove(name, list.key) })
         }
         rows += RowSpec(localize("Remove All Downloads"), key = "\u0000all", onClick = {
             ActionScreens.open(confirmScreen(
@@ -305,15 +339,29 @@ class ServerBrowserController(
         ) { removeDownloads { it.remove(key) } })
     }
 
+    private fun confirmCancelSongs() {
+        ActionScreens.open(confirmScreen(
+            localize("Songs"), localize("The songs that are on the player stay."), localize("Cancel Download"), selectAction = false
+        ) { removeDownloads { it.removeWaitingSongs() } })
+    }
+
     private fun removeDownloads(work: (DownloadStore) -> Unit) = downloads.change(work) { e ->
         if (e != null) Notice.error(activity, subsonicErrorText(e, localize))
     }
 
-    /** Puts something in the download queue; [work] can ask the server. */
-    private fun download(work: (DownloadStore) -> Unit) {
-        if (downloads.isOffline()) return Notice.show(activity, localize(if (provider.offline) "Turn off Offline Mode first." else "Server unreachable"))
+    /** Tells the user why nothing can be downloaded now; false when it can. */
+    private fun isNoDownload(): Boolean {
+        if (!downloads.isOffline()) return false
+        Notice.show(activity, localize(if (provider.offline) "Turn off Offline Mode first." else "Server unreachable"))
+        return true
+    }
+
+    /** Puts something in the download queue; [work] can ask the server. [problem]: what went wrong with a part of it. */
+    private fun download(problem: () -> Throwable? = { null }, work: (DownloadStore) -> Unit) {
+        if (isNoDownload()) return
         provider.downloadsPaused = false
-        downloads.change(work) { e ->
+        downloads.change(work) { error ->
+            val e = error ?: problem()
             if (e != null) Notice.error(activity, subsonicErrorText(e, localize)) else Notice.show(activity, localize("Added to Downloads"))
         }
     }
@@ -345,9 +393,18 @@ class ServerBrowserController(
         val store = downloads.store()
         val adapter = ServerListAdapter(
             activity, rows, covers, clickFeedback,
-            onOpen = { position, row -> if (row.opens != null) open(ScreenState.Server(row.opens)) else play(rows, position) },
-            mark = { row -> if (store == null) Mark(false) else markOf(store, row) },
-            onHold = { row -> showRowMenu(rows, row) }
+            onOpen = { position, row ->
+                when {
+                    selection != null -> toggle(row)
+                    row.opens != null -> open(ScreenState.Server(row.opens))
+                    else -> play(rows, position)
+                }
+            },
+            mark = { row ->
+                val mark = if (store == null) Mark(false) else markOf(store, row)
+                Mark(mark.isHere, mark.text, selection?.let { row in it })
+            },
+            onHold = { row -> if (selection != null) showSelectionMenu(rows) else showRowMenu(rows, row) }
         )
         this.adapter = adapter
         val empty = localize(if (offline) "Nothing is downloaded here." else "No results found.")
@@ -356,16 +413,53 @@ class ServerBrowserController(
 
     private fun markOf(store: DownloadStore, row: ServerRow): Mark {
         if (row.song != null) return Mark(store.has(row.song.id))
-        val songs = listKey(row)?.let { store.list(it.key) }?.songs ?: return Mark(false)
+        val songs = ServerSelection.listOf(row)?.let { store.list(it.key) }?.songs ?: return Mark(false)
         val here = store.countOf(songs)
         return if (here == songs.size) Mark(true) else Mark(false, "$here/${songs.size}")
     }
 
-    /** The album or the playlist of [row], with no songs yet, or null. */
-    private fun listKey(row: ServerRow): DownloadList? = when (val level = row.opens) {
-        is ServerLevel.Album -> DownloadList(DownloadList.Kind.ALBUM, level.id, level.name, row.cover.orEmpty(), emptyList())
-        is ServerLevel.Playlist -> DownloadList(DownloadList.Kind.PLAYLIST, level.id, level.name, row.cover.orEmpty(), emptyList())
-        else -> null
+    private fun isHere(row: ServerRow): Boolean = downloads.store()?.let { markOf(it, row).isHere } == true
+
+    /** The center button while the user selects. */
+    private fun toggle(row: ServerRow) {
+        val s = selection ?: return
+        if (row !in s && isHere(row)) return Notice.show(activity, localize("Already on the player."))
+        s.toggle(row)
+        showSelection()
+    }
+
+    /** Starts to select, with [row]. */
+    private fun select(row: ServerRow) {
+        val level = shown ?: return
+        setSelection(ServerSelection(level).also { if (!isHere(row)) it.toggle(row) })
+        Notice.show(activity, localize("Press to select. Hold to download."))
+    }
+
+    /** The hold while the user selects. */
+    private fun showSelectionMenu(rows: List<ServerRow>): Boolean {
+        val s = selection ?: return false
+        MainActivity.instance?.isLongPressConsumed = true
+        val actions = ArrayList<ActionScreens.Action>()
+        if (s.count > 0) actions += ActionScreens.Action(localize("Download")) { downloadSelected(s.of(rows)) }
+        actions += ActionScreens.Action(localize("Select All")) {
+            s.selectAll(rows, ::isHere)
+            showSelection()
+        }
+        if (s.count > 0) actions += ActionScreens.Action(localize("Deselect All")) {
+            s.clear()
+            showSelection()
+        }
+        ActionScreens.open(ActionScreens.Spec(Plurals.format(localize, "%d Selected", s.count), actions = actions))
+        return true
+    }
+
+    private fun downloadSelected(picked: List<ServerRow>) {
+        if (isNoDownload()) return
+        setSelection(null)
+        val songs = picked.mapNotNull { it.song }
+        if (songs.isNotEmpty()) download { store -> for (song in songs) store.putSong(song, System.currentTimeMillis()) }
+        val lists = picked.mapNotNull { ServerSelection.listOf(it) }
+        if (lists.isNotEmpty()) downloadLists(lists)
     }
 
     /** Plays the songs of [rows], from the one at [position]. */
@@ -389,27 +483,32 @@ class ServerBrowserController(
 
     /** The hold on an album, a playlist or a song. False for an artist. */
     private fun showRowMenu(rows: List<ServerRow>, row: ServerRow): Boolean {
-        val list = listKey(row)
+        val list = ServerSelection.listOf(row)
         if (row.song == null && list == null) return false
         MainActivity.instance?.isLongPressConsumed = true
-        if (row.song != null) showSongMenu(rows, row, row.song) else if (list != null) showListMenu(list)
+        if (row.song != null) showSongMenu(rows, row, row.song) else if (list != null) showListMenu(row, list)
         return true
     }
 
-    private fun showListMenu(list: DownloadList) {
+    /** Null offline: there is nothing to download then. */
+    private fun selectAction(row: ServerRow): ActionScreens.Action? =
+        if (downloads.isOffline()) null else ActionScreens.Action(localize("Select Multiple")) { select(row) }
+
+    private fun showListMenu(row: ServerRow, list: DownloadList) {
         val there = downloads.store()?.list(list.key)
         val isThere = there != null
         val actions = ArrayList<ActionScreens.Action>()
         actions += ActionScreens.Action(localize(if (isThere) "Update Download" else "Download")) {
-            downloadList(list, auto = false)
+            downloadLists(listOf(list))
         }
+        selectAction(row)?.let { actions += it }
         if (list.kind == DownloadList.Kind.PLAYLIST) {
             if (there?.auto == true) {
                 actions += ActionScreens.Action(localize("Stop Automatic Sync")) {
                     downloads.change({ it.setAuto(list.key, false) }) { e -> if (e != null) Notice.error(activity, subsonicErrorText(e, localize)) }
                 }
             } else {
-                actions += ActionScreens.Action(localize("Sync Automatically")) { downloadList(list, auto = true) }
+                actions += ActionScreens.Action(localize("Sync Automatically")) { downloadLists(listOf(list), auto = true) }
             }
         }
         // Only for the lists that it changes
@@ -424,12 +523,27 @@ class ServerBrowserController(
         ActionScreens.open(ActionScreens.Spec(list.name, actions = actions))
     }
 
-    private fun downloadList(list: DownloadList, auto: Boolean) = download { store ->
-        val client = provider.client()
-        val library = SubsonicLibrary { method, params -> client.call(method, *params) }
-        val songs = if (list.kind == DownloadList.Kind.ALBUM) library.albumSongs(list.id) else library.playlistSongs(list.id)
-        store.put(list.kind, list.id, list.name, list.coverArt, songs, System.currentTimeMillis(), auto)
-        downloads.keepListCover(store, list.coverArt)
+    /** Asks the server for the songs of [lists] and puts them in the queue. One that the server does not give is left out. */
+    private fun downloadLists(lists: List<DownloadList>, auto: Boolean = false) {
+        if (lists.size > 1 && !downloads.isOffline()) Notice.show(activity, localize("Loading..."))
+        var problem: Throwable? = null
+        download({ problem }) { store ->
+            val client = provider.client()
+            val library = SubsonicLibrary { method, params -> client.call(method, *params) }
+            val found = ArrayList<DownloadList>()
+            for (list in lists) {
+                try {
+                    val songs = if (list.kind == DownloadList.Kind.ALBUM) library.albumSongs(list.id) else library.playlistSongs(list.id)
+                    store.put(list.kind, list.id, list.name, list.coverArt, songs, System.currentTimeMillis(), auto)
+                    found += list
+                } catch (e: IOException) {
+                    problem = e
+                    if (DownloadError.of(e) != DownloadError.SKIP) break // the next ones fail too
+                }
+            }
+            problem?.let { if (found.isEmpty()) throw it }
+            for (list in found) downloads.keepListCover(store, list.coverArt)
+        }
     }
 
     private fun showSongMenu(rows: List<ServerRow>, row: ServerRow, song: ServerSong) {
@@ -447,7 +561,8 @@ class ServerBrowserController(
                 // A song of a downloaded album or playlist goes with that one
                 store?.has(song.id) == true -> null
                 else -> ActionScreens.Action(localize("Download")) { download { it.putSong(song, System.currentTimeMillis()) } }
-            }
+            },
+            selectAction(row)
         )))
     }
 

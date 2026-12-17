@@ -15,8 +15,11 @@ import com.themoon.y1.sync.subsonic.SubsonicCovers
 import com.themoon.y1.views.ClassyMetrics
 import com.themoon.y1.views.ListItemViewFactory
 
-/** [isHere]: all of it is on the player (the green check). [text] comes before the second line ("3/12"). */
-class Mark(val isHere: Boolean, val text: String = "")
+/**
+ * [isHere]: all of it is on the player (the green check). [text] comes before the second line ("3/12"). [selected]: the
+ * row shows a box, with a check when true; null while the user selects nothing.
+ */
+class Mark(val isHere: Boolean, val text: String = "", val selected: Boolean? = null)
 
 /** The rows of a server list: plain name rows (artists), or rows with a cover, a second line or a time. */
 class ServerListAdapter(
@@ -43,6 +46,7 @@ class ServerListAdapter(
         val mark = mark(row)
         art.bind(row.title, listOf(mark.text, row.line2).filter { it.isNotEmpty() }.joinToString(" • "), row.time)
         art.setHere(mark.isHere)
+        art.setSelected(mark.selected)
         art.setGrey(row.song?.let(Unplayable::isMarked) == true)
     }
 
