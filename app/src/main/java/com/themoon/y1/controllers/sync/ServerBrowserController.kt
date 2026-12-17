@@ -44,7 +44,7 @@ import java.io.File
 class ServerBrowserController(
     private val activity: Activity,
     override val rootView: ViewGroup,
-    rows: LinearLayout,
+    private val rows: LinearLayout,
     list: ListView,
     private val clickFeedback: () -> Unit,
     private val open: (ScreenState) -> Unit,
@@ -89,7 +89,7 @@ class ServerBrowserController(
             else -> load(level)
         }
         // Downloads that a restart or a lost connection stopped go on
-        if (level == ServerLevel.Root && provider.isConfigured() && !downloads.status.isRunning) downloads.start(byUser = false)
+        if (level == ServerLevel.Root && provider.isConfigured() && !downloads.status.isRunning && downloads.store()?.hasWork() == true) downloads.start(byUser = false)
     }
 
     private fun showOffline(level: ServerLevel) {
@@ -106,7 +106,12 @@ class ServerBrowserController(
 
     private fun onDownloadsChanged(songs: Boolean) {
         val level = shown ?: return
-        if (level == ServerLevel.Root || level == ServerLevel.Downloads) menuRows(level)?.let { screen.update(ListSpec(titleOf(level), it)) }
+        // New rows would lose the press of the center button that is going on: after it
+        if (rows.findFocus()?.isPressed == true) {
+            rows.postDelayed({ onDownloadsChanged(songs) }, 200)
+            return
+        }
+        if (level == ServerLevel.Downloads || (level == ServerLevel.Root && songs)) menuRows(level)?.let { screen.update(ListSpec(titleOf(level), it)) }
         if (!songs) return
         val old = offlineShown
         if (old == null) adapter?.refreshMarks()

@@ -269,7 +269,7 @@ class ServerDownloads private constructor(context: Context) {
     companion object {
         private const val TAG = "ServerDownloads"
         const val FOLDER = "Aurral"
-        private const val PROGRESS_MS = 500L
+        private const val PROGRESS_MS = 1000L
         private const val MAX_COVER = 2 * 1024 * 1024
         /** Left free on the storage: the player writes its library and its settings too. */
         private const val RESERVE = 50L * 1024 * 1024

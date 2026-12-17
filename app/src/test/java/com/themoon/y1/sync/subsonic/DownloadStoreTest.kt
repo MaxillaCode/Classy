@@ -64,9 +64,12 @@ class DownloadStoreTest {
     fun aFileThatCannotGoNow_goesLater_andDoesNotShow() {
         val s = store()
         s.putSong(song("1"), 1)
+        assertTrue(s.hasWork())
         s.finish(song("1"))
+        assertFalse(s.hasWork())
         s.removeSong("1")
         assertEquals(0, s.deleteUnwanted { false })
+        assertTrue(s.hasWork())
         assertTrue(s.downloaded().isEmpty())
         s.save()
         assertEquals(1, store().deleteUnwanted { it.delete() })

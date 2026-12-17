@@ -200,6 +200,10 @@ class DownloadStore(val dir: File, private val server: String) {
         return null
     }
 
+    /** Songs to download, or files to delete. */
+    @Synchronized
+    fun hasWork(): Boolean = next(emptySet()) != null || wanted().let { w -> songs.any { it.value.file.isNotEmpty() && it.key !in w } }
+
     /** Where the song goes: "Artist/Album/03 Title.mp3", with " (2)" when another file has this name. */
     @Synchronized
     fun newFile(song: ServerSong, extension: String): File {
