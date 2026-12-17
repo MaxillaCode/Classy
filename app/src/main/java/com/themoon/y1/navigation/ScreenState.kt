@@ -65,6 +65,29 @@ sealed interface ScreenState {
     data class WebDav(val level: WebDavLevel = WebDavLevel.Root) : ScreenState
     /** Subsonic sync: the server and the sign-in. */
     data object Subsonic : ScreenState
+    /** Main menu → Aurral: a menu or a list of the Subsonic server. */
+    data class Server(val level: ServerLevel = ServerLevel.Root) : ScreenState
+}
+
+/** The menus and lists of the Subsonic server; each is a back-stack entry. The ids are those of the server. */
+sealed interface ServerLevel {
+    data object Root : ServerLevel
+    data object Artists : ServerLevel
+    /** The albums of an artist. */
+    data class Artist(val id: String, val name: String) : ServerLevel
+    data object Albums : ServerLevel
+    /** The albums that the server got last. */
+    data object Newest : ServerLevel
+    /** The songs of an album. */
+    data class Album(val id: String, val name: String) : ServerLevel
+    data object Playlists : ServerLevel
+    /** The songs of a playlist. */
+    data class Playlist(val id: String, val name: String) : ServerLevel
+    /** The menu of the favorites. */
+    data object Favorites : ServerLevel
+    data object FavoriteSongs : ServerLevel
+    data object FavoriteAlbums : ServerLevel
+    data object FavoriteArtists : ServerLevel
 }
 
 /** The levels of WebDAV sync; each is a back-stack entry. */

@@ -31,6 +31,7 @@ import com.themoon.y1.views.ClassyMetrics
 import com.themoon.y1.controllers.settings.SettingsController
 import com.themoon.y1.controllers.storage.StorageController
 import com.themoon.y1.controllers.sync.JellyfinUiController
+import com.themoon.y1.controllers.sync.ServerBrowserController
 import com.themoon.y1.controllers.sync.SubsonicUiController
 import com.themoon.y1.controllers.sync.WebDavUiController
 import com.themoon.y1.controllers.videos.VideoBrowserController
@@ -360,6 +361,16 @@ internal fun MainActivity.initControllers() {
         localize = { t(it) },
         showLoadingPopup = { message -> showLoadingPopup(message) },
         onHideLoadingPopup = { dismissLoadingOverlay() }
+    )
+
+    serverBrowserController = ServerBrowserController(
+        activity = this,
+        rootView = layoutBrowserMode as ViewGroup,
+        rows = containerBrowserItems,
+        list = listVirtualSongs,
+        clickFeedback = { clickFeedback() },
+        open = { state -> changeScreen(state) },
+        localize = { t(it) }
     )
 
     musicQuizController = MusicQuizController(
@@ -753,6 +764,7 @@ internal fun MainActivity.initControllers() {
         registerController(ScreenState.Jellyfin::class.java, jellyfinUiController)
         registerController(ScreenState.WebDav::class.java, webDavUiController)
         registerController(ScreenState.Subsonic::class.java, subsonicUiController)
+        registerController(ScreenState.Server::class.java, serverBrowserController)
         registerController(ScreenState.Bluetooth::class.java, bluetoothController)
         registerController(ScreenState.Wifi::class.java, wifiController)
         registerController(ScreenState.WifiKeyboard::class.java, wifiKeyboardController)
@@ -796,6 +808,9 @@ internal fun MainActivity.handleMainMenuAction(action: String) {
         "OPEN_BROWSER" -> {
             this.isAudiobookLibraryMode = false
             changeScreen(ScreenState.Browser(BrowserMode.Root))
+        }
+        "OPEN_SERVER" -> {
+            changeScreen(ScreenState.Server())
         }
         "OPEN_VIDEOS" -> {
             changeScreen(ScreenState.Videos(VideoMode.Root))

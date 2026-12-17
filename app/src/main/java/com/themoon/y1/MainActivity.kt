@@ -61,6 +61,7 @@ import com.themoon.y1.controllers.settings.EqualizerController
 import com.themoon.y1.controllers.settings.SettingsController
 import com.themoon.y1.controllers.storage.StorageController
 import com.themoon.y1.controllers.sync.JellyfinUiController
+import com.themoon.y1.controllers.sync.ServerBrowserController
 import com.themoon.y1.controllers.sync.SubsonicUiController
 import com.themoon.y1.controllers.sync.WebDavUiController
 import com.themoon.y1.controllers.videos.VideoBrowserController
@@ -381,6 +382,7 @@ class MainActivity : Activity(), InputRouter.VolumeAdjuster {
     lateinit var jellyfinUiController: JellyfinUiController
     lateinit var webDavUiController: WebDavUiController
     lateinit var subsonicUiController: SubsonicUiController
+    lateinit var serverBrowserController: ServerBrowserController
     lateinit var webServerController: WebServerController
     var otaUpdateManager: OtaUpdateManager? = null
     var externalSdMountMonitor: ExternalSdMountMonitor? = null
@@ -732,6 +734,7 @@ class MainActivity : Activity(), InputRouter.VolumeAdjuster {
             }
             is ScreenState.Playlists, is ScreenState.M3uPlaylistSongs, is ScreenState.SmartPlaylistSongs -> STATE_BROWSER
             is ScreenState.Podcasts, is ScreenState.PodcastEpisodes, is ScreenState.PodcastManage -> STATE_BROWSER
+            is ScreenState.Server -> STATE_BROWSER
             is ScreenState.Equalizer -> STATE_EQUALIZER
             is ScreenState.FmRadio, is ScreenState.FmRadioMenu, is ScreenState.FmRadioSaved -> STATE_FM_RADIO
             is ScreenState.Jellyfin -> STATE_JELLYFIN

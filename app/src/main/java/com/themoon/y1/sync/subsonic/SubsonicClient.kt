@@ -7,6 +7,7 @@ import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.ResponseBody
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -62,8 +63,28 @@ class SubsonicClient(baseUrl: String, private val auth: SubsonicAuth, trust: Pin
     internal fun urlOf(method: String): HttpUrl =
         base.newBuilder().query(null).fragment(null).addPathSegment("rest").addPathSegment(method).build()
 
-    /** Calls [method] and returns its `subsonic-response`. At most [CALL_TIMEOUT_S] seconds in all. */
-    fun call(method: String, vararg params: Pair<String, String>): JSONObject {
+    /** Calls [method] and returns its `subsonic-response`. */
+    fun call(method: String, vararg params: Pair<String, String>): JSONObject = post(method, params) { body ->
+        parseSubsonic(String(Propfind.readLimited(body.byteStream()), Charsets.UTF_8))
+    }
+
+    /**
+     * Calls [method] for a small file (a cover) of at most [maxBytes]. An error of the server also comes with HTTP 200,
+     * so an answer in JSON is never the file.
+     */
+    fun bytes(method: String, maxBytes: Int, vararg params: Pair<String, String>): ByteArray = post(method, params) { body ->
+        if (body.contentType()?.subtype().orEmpty().contains("json")) {
+            parseSubsonic(body.string())
+            throw NotSubsonic()
+        }
+        if (body.contentLength() > maxBytes) throw IOException("The server answer is too large")
+        val data = Propfind.readLimited(body.byteStream())
+        if (data.size > maxBytes) throw IOException("The server answer is too large")
+        data
+    }
+
+    /** At most [CALL_TIMEOUT_S] seconds in all. */
+    private fun <T> post(method: String, params: Array<out Pair<String, String>>, read: (ResponseBody) -> T): T {
         val form = FormBody.Builder().add("v", API_VERSION).add("c", CLIENT_NAME).add("f", "json")
         for ((name, value) in auth.params) form.add(name, value)
         for ((name, value) in params) form.add(name, value)
@@ -72,8 +93,7 @@ class SubsonicClient(baseUrl: String, private val auth: SubsonicAuth, trust: Pin
         call.execute().use { response ->
             if (response.isRedirect) throw SubsonicRedirect()
             if (!response.isSuccessful) throw SubsonicHttpException(response.code())
-            val body = response.body() ?: throw NotSubsonic()
-            return parseSubsonic(String(Propfind.readLimited(body.byteStream()), Charsets.UTF_8))
+            return read(response.body() ?: throw NotSubsonic())
         }
     }
 

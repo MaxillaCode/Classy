@@ -87,8 +87,20 @@ class SubsonicSyncProvider private constructor(context: Context) {
         else -> serverHost(url) ?: url
     }
 
-    /** A client with the settings as they are now. Reads certificates: call it on a worker thread. */
+    /** Changes with the server, the sign-in and the trusted certificate. */
+    fun stamp(): String = md5Hex(listOf(url, pin.orEmpty(), auth()?.params.toString()).joinToString("\n"))
+
+    private var lastClient: Pair<String, SubsonicClient>? = null
+
+    /** The client of the settings as they are now, kept while they stay. Reads certificates: call it on a worker thread. */
+    @Synchronized
     fun client(): SubsonicClient {
+        val stamp = stamp()
+        lastClient?.takeIf { it.first == stamp }?.let { return it.second }
+        return newClient().also { lastClient = stamp to it }
+    }
+
+    private fun newClient(): SubsonicClient {
         val url = url
         val auth = auth() ?: throw IOException("Not Configured")
         val https = serverUri(url)?.scheme.equals("https", ignoreCase = true)

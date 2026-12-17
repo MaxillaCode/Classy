@@ -113,6 +113,21 @@ class SubsonicClientTest {
     }
 
     @Test
+    fun aCover_isReadAsBytes_butAnErrorInJsonIsNot() {
+        val ok = SubsonicClient(serve(http("200 OK", "JPEG", "Content-Type: image/jpeg")), SubsonicAuth.ApiKey("k"), null)
+        assertEquals("JPEG", String(ok.bytes("getCoverArt", 10, "id" to "album:1")))
+        assertTrue(requestBody.endsWith("&id=album%3A1"))
+        server?.close()
+        val answer = http("200 OK", """{"subsonic-response":{"status":"failed","error":{"code":70,"message":"No"}}}""", "Content-Type: application/json; charset=utf-8")
+        try {
+            SubsonicClient(serve(answer), SubsonicAuth.ApiKey("k"), null).bytes("getCoverArt", 1000, "id" to "x")
+            fail("no error")
+        } catch (e: SubsonicException) {
+            assertEquals(70, e.code)
+        }
+    }
+
+    @Test
     fun serverWithNoName() {
         assertEquals("Subsonic", SubsonicServer("", "").label)
     }
