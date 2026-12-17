@@ -5,10 +5,11 @@ import com.themoon.y1.navigation.ServerLevel
 
 /**
  * One row of a server list. [cover]: the cover art id; null = a plain row with no art. [time]: the length of a song at
- * the right edge. [opens]: the list that the row opens, or null.
+ * the right edge. [opens]: the list that the row opens, or null. [song]: the song that the row plays, or null.
  */
 data class ServerRow(
-    val title: String, val line2: String = "", val cover: String? = null, val time: String? = null, val opens: ServerLevel? = null
+    val title: String, val line2: String = "", val cover: String? = null, val time: String? = null, val opens: ServerLevel? = null,
+    val song: ServerSong? = null
 )
 
 /** The rows of the server lists. No Android code, so unit tests can check it. */
@@ -24,7 +25,7 @@ object ServerRows {
         ServerLevel.Newest -> library.newestAlbums().map { album(it) }
         is ServerLevel.Album -> library.albumSongs(level.id).let { list ->
             val oneArtist = list.map { it.artist }.distinct().size <= 1
-            list.map { ServerRow(it.title, if (oneArtist) "" else it.artist, null, time(it)) }
+            list.map { ServerRow(it.title, if (oneArtist) "" else it.artist, null, time(it), song = it) }
         }
         ServerLevel.Playlists -> library.playlists().map { p ->
             val count = songs(p.songCount)
@@ -48,7 +49,7 @@ object ServerRows {
         a.coverArt, opens = ServerLevel.Album(a.id, a.name)
     )
 
-    private fun song(s: ServerSong) = ServerRow(s.title, s.artist, s.coverArt, time(s))
+    private fun song(s: ServerSong) = ServerRow(s.title, s.artist, s.coverArt, time(s), song = s)
 
     private fun time(s: ServerSong) = TimeFormat.format(s.durationSec * 1000L)
 }

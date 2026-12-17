@@ -8,6 +8,7 @@ import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
+import okio.Buffer
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -33,6 +34,13 @@ internal fun parseSubsonic(text: String): JSONObject {
     if (root.optString("status") == "ok") return root
     val error = root.optJSONObject("error") ?: throw NotSubsonic()
     throw SubsonicException(error.optInt("code", 0), error.optString("message", ""))
+}
+
+/** The request of a song: a form POST of [form] to [url], so that the player can send it with its own byte range. */
+class StreamRequest(val url: String, val form: ByteArray) {
+    companion object {
+        const val CONTENT_TYPE = "application/x-www-form-urlencoded"
+    }
 }
 
 /**
@@ -64,7 +72,7 @@ class SubsonicClient(baseUrl: String, private val auth: SubsonicAuth, trust: Pin
         base.newBuilder().query(null).fragment(null).addPathSegment("rest").addPathSegment(method).build()
 
     /** Calls [method] and returns its `subsonic-response`. */
-    fun call(method: String, vararg params: Pair<String, String>): JSONObject = post(method, params) { body ->
+    fun call(method: String, vararg params: Pair<String, String>): JSONObject = post(method, params, CALL_TIMEOUT_S) { body ->
         parseSubsonic(String(Propfind.readLimited(body.byteStream()), Charsets.UTF_8))
     }
 
@@ -72,7 +80,7 @@ class SubsonicClient(baseUrl: String, private val auth: SubsonicAuth, trust: Pin
      * Calls [method] for a small file (a cover) of at most [maxBytes]. An error of the server also comes with HTTP 200,
      * so an answer in JSON is never the file.
      */
-    fun bytes(method: String, maxBytes: Int, vararg params: Pair<String, String>): ByteArray = post(method, params) { body ->
+    fun bytes(method: String, maxBytes: Int, vararg params: Pair<String, String>): ByteArray = post(method, params, FILE_TIMEOUT_S) { body ->
         if (body.contentType()?.subtype().orEmpty().contains("json")) {
             parseSubsonic(body.string())
             throw NotSubsonic()
@@ -83,13 +91,37 @@ class SubsonicClient(baseUrl: String, private val auth: SubsonicAuth, trust: Pin
         data
     }
 
-    /** At most [CALL_TIMEOUT_S] seconds in all. */
-    private fun <T> post(method: String, params: Array<out Pair<String, String>>, read: (ResponseBody) -> T): T {
+    /** The original file of the song [id] (`format=raw`: no conversion), which the server gives with byte ranges. */
+    fun streamRequest(id: String): StreamRequest =
+        StreamRequest(urlOf("stream").toString(), Buffer().also { formOf(arrayOf("id" to id, "format" to "raw")).writeTo(it) }.readByteArray())
+
+    /**
+     * The HTTP client of the songs. A Subsonic error also comes with HTTP 200: here it is an error, so that the player
+     * does not read its text as audio.
+     */
+    val streamHttp: OkHttpClient by lazy {
+        http.newBuilder().readTimeout(20, TimeUnit.SECONDS).addInterceptor { chain ->
+            val response = chain.proceed(chain.request())
+            val type = response.body()?.contentType()
+            if (response.isSuccessful && type != null && (type.type() == "text" || type.subtype().contains("json") || type.subtype().contains("xml"))) {
+                response.use { parseSubsonic(String(Propfind.readLimited(it.body()!!.byteStream()), Charsets.UTF_8)) }
+                throw NotSubsonic()
+            }
+            response
+        }.build()
+    }
+
+    private fun formOf(params: Array<out Pair<String, String>>): FormBody {
         val form = FormBody.Builder().add("v", API_VERSION).add("c", CLIENT_NAME).add("f", "json")
         for ((name, value) in auth.params) form.add(name, value)
         for ((name, value) in params) form.add(name, value)
-        val request = Request.Builder().url(urlOf(method)).post(form.build()).build()
-        val call = http.newCall(request).apply { timeout().timeout(CALL_TIMEOUT_S, TimeUnit.SECONDS) }
+        return form.build()
+    }
+
+    /** At most [timeoutS] seconds in all. */
+    private fun <T> post(method: String, params: Array<out Pair<String, String>>, timeoutS: Long, read: (ResponseBody) -> T): T {
+        val request = Request.Builder().url(urlOf(method)).post(formOf(params)).build()
+        val call = http.newCall(request).apply { timeout().timeout(timeoutS, TimeUnit.SECONDS) }
         call.execute().use { response ->
             if (response.isRedirect) throw SubsonicRedirect()
             if (!response.isSuccessful) throw SubsonicHttpException(response.code())
@@ -105,5 +137,6 @@ class SubsonicClient(baseUrl: String, private val auth: SubsonicAuth, trust: Pin
         const val API_VERSION = "1.16.1"
         const val CLIENT_NAME = "Classy"
         private const val CALL_TIMEOUT_S = 120L
+        private const val FILE_TIMEOUT_S = 20L
     }
 }

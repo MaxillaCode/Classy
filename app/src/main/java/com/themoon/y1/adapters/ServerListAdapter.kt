@@ -20,7 +20,8 @@ class ServerListAdapter(
     private val rows: List<ServerRow>,
     private val covers: SubsonicCovers,
     private val clickFeedback: () -> Unit,
-    private val onOpen: (ServerRow) -> Unit
+    private val onOpen: (position: Int, row: ServerRow) -> Unit,
+    private val onHoldSong: (row: ServerRow) -> Unit
 ) : BaseAdapter(), RowTexts {
 
     override fun getCount(): Int = rows.size
@@ -37,13 +38,15 @@ class ServerListAdapter(
     override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
         val row = rows[position]
         val view = if (isPlain(row)) plainRow(convertView, row) else artRow(convertView, row)
-        if (row.opens == null) {
-            view.setOnClickListener(null)
-        } else {
-            view.setOnClickListener {
-                clickFeedback()
-                onOpen(row)
-            }
+        view.setOnClickListener {
+            clickFeedback()
+            onOpen(position, row)
+        }
+        view.setOnLongClickListener {
+            if (row.song == null) return@setOnLongClickListener false
+            clickFeedback()
+            onHoldSong(row)
+            true
         }
         return view
     }

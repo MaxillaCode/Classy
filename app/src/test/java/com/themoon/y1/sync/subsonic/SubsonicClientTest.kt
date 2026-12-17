@@ -127,6 +127,38 @@ class SubsonicClientTest {
         }
     }
 
+    /** Sends the stream request as the player does. */
+    private fun stream(answer: String): String {
+        val client = SubsonicClient(serve(answer), SubsonicAuth.ApiKey("k"), null)
+        val r = client.streamRequest("song:recording:1")
+        val body = okhttp3.RequestBody.create(null, r.form)
+        val request = okhttp3.Request.Builder().url(r.url).header("Content-Type", StreamRequest.CONTENT_TYPE).post(body).build()
+        return client.streamHttp.newCall(request).execute().use { it.body()!!.string() }
+    }
+
+    @Test
+    fun aSong_isAskedAsTheOriginalFile() {
+        assertEquals("ID3", stream(http("200 OK", "ID3", "Content-Type: audio/mpeg")))
+        assertEquals("POST /rest/stream HTTP/1.1", requestLine)
+        assertEquals("v=1.16.1&c=Classy&f=json&apiKey=k&id=song%3Arecording%3A1&format=raw", requestBody)
+    }
+
+    @Test
+    fun anErrorInPlaceOfASong_isNotAudio() {
+        try {
+            stream(http("200 OK", """{"subsonic-response":{"status":"failed","error":{"code":44,"message":"No"}}}""", "Content-Type: application/json"))
+            fail("no error")
+        } catch (e: SubsonicException) {
+            assertEquals(44, e.code)
+        }
+        server?.close()
+        try {
+            stream(http("200 OK", "<html>Sign in</html>", "Content-Type: text/html"))
+            fail("no error")
+        } catch (_: NotSubsonic) {
+        }
+    }
+
     @Test
     fun serverWithNoName() {
         assertEquals("Subsonic", SubsonicServer("", "").label)

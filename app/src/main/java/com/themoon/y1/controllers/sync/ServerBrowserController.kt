@@ -5,26 +5,31 @@ import android.os.SystemClock
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ListView
+import com.themoon.y1.MainActivity
 import com.themoon.y1.adapters.ServerListAdapter
 import com.themoon.y1.controllers.ScreenController
+import com.themoon.y1.controllers.settings.ActionScreens
 import com.themoon.y1.lists.ListScreen
 import com.themoon.y1.lists.ListSpec
 import com.themoon.y1.lists.RowLook
 import com.themoon.y1.lists.RowSpec
+import com.themoon.y1.managers.AudioPlayerManager
 import com.themoon.y1.managers.Plurals
 import com.themoon.y1.navigation.ScreenState
 import com.themoon.y1.navigation.ServerLevel
 import com.themoon.y1.sync.subsonic.ServerListCache
 import com.themoon.y1.sync.subsonic.ServerRow
 import com.themoon.y1.sync.subsonic.ServerRows
+import com.themoon.y1.sync.subsonic.ServerStreams
 import com.themoon.y1.sync.subsonic.SubsonicCovers
 import com.themoon.y1.sync.subsonic.SubsonicLibrary
 import com.themoon.y1.sync.subsonic.SubsonicSyncProvider
 import com.themoon.y1.sync.subsonic.subsonicErrorText
+import com.themoon.y1.views.Notice
 
 /**
  * Main menu → Aurral: the playlists, artists, albums and favorites of the Subsonic server. Each list is a back-stack
- * entry ([ServerLevel]). A list loads on a worker thread; the last lists are kept, so Back shows them at once.
+ * entry ([ServerLevel]). A song plays from the server, with the songs of its list as the queue. A list loads on a worker thread; the last lists are kept, so Back shows them at once.
  */
 class ServerBrowserController(
     private val activity: Activity,
@@ -126,8 +131,36 @@ class ServerBrowserController(
     }
 
     private fun showRows(level: ServerLevel, rows: List<ServerRow>) {
-        val adapter = ServerListAdapter(activity, rows, covers, clickFeedback) { row -> row.opens?.let { open(ScreenState.Server(it)) } }
+        val adapter = ServerListAdapter(
+            activity, rows, covers, clickFeedback,
+            onOpen = { position, row -> if (row.opens != null) open(ScreenState.Server(row.opens)) else play(rows, position) },
+            onHoldSong = { row -> showSongMenu(rows, row) }
+        )
         screen.show(ListSpec(titleOf(level), adapter = adapter, empty = localize("No results found."), letters = ServerRows.isAToZ(level)))
+    }
+
+    /** Plays the songs of [rows], from the one at [position]. */
+    private fun play(rows: List<ServerRow>, position: Int) {
+        val songs = rows.mapNotNull { it.song }
+        if (songs.size != rows.size) return // a list of songs has only songs
+        // An audiobook that played before leaves this on: the queue would then be a book
+        MainActivity.instance?.isAudiobookLibraryMode = false
+        AudioPlayerManager.getInstance().playTrackList(songs.map(ServerStreams::fileOf), position)
+        open(ScreenState.Player)
+    }
+
+    private fun showSongMenu(rows: List<ServerRow>, row: ServerRow) {
+        val song = row.song ?: return
+        MainActivity.instance?.isLongPressConsumed = true
+        ActionScreens.open(ActionScreens.Spec(row.title, actions = listOf(
+            ActionScreens.Action(localize("Shuffle Play")) { play(rows.shuffled(), 0) },
+            ActionScreens.Action(localize("Add to Queue")) {
+                // With nothing playing, the song just starts: no "Added" notice
+                if (!AudioPlayerManager.getInstance().enqueue(listOf(ServerStreams.fileOf(song)))) {
+                    Notice.show(activity, localize("Added to Queue"))
+                }
+            }
+        )))
     }
 
     private fun showError(level: ServerLevel, e: Throwable) {

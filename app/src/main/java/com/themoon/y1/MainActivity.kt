@@ -1171,6 +1171,8 @@ class MainActivity : Activity(), InputRouter.VolumeAdjuster {
         if (currentPlaylist.isEmpty() || currentIndex !in currentPlaylist.indices) return
         val currentFile = currentPlaylist[currentIndex]
         val path = currentFile.absolutePath
+        // My Favorites holds files; the favorites of the server are its own
+        if (com.themoon.y1.sync.subsonic.ServerStreams.isStream(path)) return
         // A chapter (file) of an audiobook: the whole book is meant, so every file of the book changes together
         val targets: List<String> = if (StoragePaths.isUnderAudiobooks(path)) {
             currentPlaylist.map { it.absolutePath }.filter { StoragePaths.isUnderAudiobooks(it) }
