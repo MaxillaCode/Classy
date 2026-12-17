@@ -49,8 +49,8 @@ EXT="$WORK/exoplayer/extensions"
 JNI="$EXT/ffmpeg/src/main/jni"
 # Surround sound (AC-3, E-AC-3) is mixed to stereo by the decoder: the player has two channels
 if ! grep -q request_channel_layout "$JNI/ffmpeg_jni.cc"; then
-  [ "$(grep -c 'context->request_sample_fmt =' "$JNI/ffmpeg_jni.cc")" = 1 ] || { echo "ffmpeg_jni.cc is not as expected"; exit 1; }
-  sed -i 's|^\( *\)context->request_sample_fmt =|\1context->request_channel_layout = AV_CH_LAYOUT_STEREO;\n&|' "$JNI/ffmpeg_jni.cc"
+  [ "$(grep -c '^ *context->request_sample_fmt =$' "$JNI/ffmpeg_jni.cc")" = 1 ] || { echo "ffmpeg_jni.cc is not as expected"; exit 1; }
+  sed -i 's|^\( *\)context->request_sample_fmt =$|\1context->request_channel_layout = AV_CH_LAYOUT_STEREO;\n&|' "$JNI/ffmpeg_jni.cc"
 fi
 rm -rf "$JNI/ffmpeg" && mkdir "$JNI/ffmpeg" && tar -xf "$FFMPEG.tar.xz" -C "$JNI/ffmpeg" --strip-components=1
 DECODERS=""; for d in "${FFMPEG_DECODERS[@]}"; do DECODERS="$DECODERS --enable-decoder=$d"; done
