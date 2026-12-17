@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import com.themoon.y1.StoragePaths
+import com.themoon.y1.sync.subsonic.ServerScrobbler
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -13,7 +14,7 @@ import java.util.concurrent.Executors
  * Top 25 Most Played. While music plays, a 1 s timer gives the player state to [PlayCountRule], the one place
  * that decides if a play counts. Each counted play goes to both outputs: [PlayHistoryStore] (file
  * `play_history.json` in the app folder, on a worker thread) and [LastFmScrobbler] (`.scrobbler.log` and the
- * Last.fm queue).
+ * Last.fm queue). The Subsonic server gets the plays of its songs too ([ServerScrobbler]).
  */
 class PlayHistoryManager private constructor(context: Context) {
 
@@ -28,6 +29,9 @@ class PlayHistoryManager private constructor(context: Context) {
     private var store = PlayHistoryStore()
     private var ticking = false
 
+    /** The track that the server was told about last ("listening now"). */
+    private var announced: String? = null
+
     private val tick = object : Runnable {
         override fun run() {
             val apm = AudioPlayerManager.getInstance()
@@ -40,6 +44,11 @@ class PlayHistoryManager private constructor(context: Context) {
                 SystemClock.elapsedRealtime(),
                 apm.getCurrentSpeed()
             )
+            val path = apm.currentlyPlayingFilePath
+            if (playing && path != null && path != announced) {
+                announced = path
+                ServerScrobbler.getInstance(appContext).onTrackStarted(path)
+            }
             if (counted != null) onPlayCounted(counted, System.currentTimeMillis())
             if (playing) {
                 mainHandler.postDelayed(this, TICK_MS)
@@ -73,6 +82,8 @@ class PlayHistoryManager private constructor(context: Context) {
     /** One counted play: to the play history (music only) and to the scrobbler (which has its own exclusions). */
     private fun onPlayCounted(path: String, timeMs: Long) {
         if (PlayCountRule.isMusicPath(path)) record(path, timeMs)
+        // The time of a play is its start, for ListenBrainz as for Last.fm
+        ServerScrobbler.getInstance(appContext).onPlayCounted(path, timeMs - rule.listened)
         try {
             LastFmScrobbler.getInstance(appContext).onPlayCounted(path)
         } catch (e: Exception) {

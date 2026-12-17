@@ -5,15 +5,18 @@ import android.view.ViewGroup
 import com.themoon.y1.R
 import com.themoon.y1.controllers.ScreenController
 import com.themoon.y1.controllers.settings.ActionScreens
+import com.themoon.y1.core.extensions.onOff
 import com.themoon.y1.lists.ListScreen
 import com.themoon.y1.lists.ListSpec
 import com.themoon.y1.lists.RowLook
 import com.themoon.y1.lists.RowSpec
+import com.themoon.y1.managers.LastFmScrobbler
 import com.themoon.y1.managers.Plurals
 import com.themoon.y1.navigation.KeyboardTarget
 import com.themoon.y1.navigation.NavigationManager
 import com.themoon.y1.navigation.ScreenState
 import com.themoon.y1.sync.subsonic.ServerAutoSync
+import com.themoon.y1.sync.subsonic.ServerScrobbler
 import com.themoon.y1.sync.subsonic.ServerSyncGate
 import com.themoon.y1.sync.subsonic.SubsonicSyncProvider
 import com.themoon.y1.sync.subsonic.subsonicErrorText
@@ -111,6 +114,18 @@ class SubsonicUiController(
                 if (p.lastSync > 0) SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(p.lastSync)) else localize("Never"),
             RowLook.INFO, key = "\u0000last"
         )
+        rows += header(localize("Scrobbling"))
+        rows += value(localize("Scrobble to Aurral"), onOff(p.scrobbles, localize)) {
+            p.scrobbles = !p.scrobbles
+            refresh()
+        }
+        if (p.scrobbles) {
+            val waiting = ServerScrobbler.getInstance(activity).waiting()
+            if (waiting > 0) rows += RowSpec(Plurals.format(localize, "%d Plays wait for a connection.", waiting), RowLook.INFO, key = "\u0000plays")
+            if (LastFmScrobbler.getInstance(activity).isEnabled()) {
+                rows += RowSpec(localize("Last.fm gets these plays too. If it is linked to ListenBrainz, they count twice there."), RowLook.INFO)
+            }
+        }
         rows += value(localize("Log Out / Reset"), "") {
             ActionScreens.open(ActionScreens.Spec(
                 localize("Subsonic Sync"),

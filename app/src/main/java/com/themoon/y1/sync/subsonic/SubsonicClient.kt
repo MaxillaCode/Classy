@@ -3,6 +3,7 @@ package com.themoon.y1.sync.subsonic
 import com.themoon.y1.sync.webdav.PinningTrustManager
 import com.themoon.y1.sync.webdav.Propfind
 import com.themoon.y1.sync.webdav.serverUri
+import okhttp3.ConnectionPool
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -164,6 +165,50 @@ class SubsonicClient(baseUrl: String, private val auth: SubsonicAuth, trust: Pin
         }
     }
 
+    /**
+     * For a play: one new connection and no second try. OkHttp sends a request again by itself when a kept connection
+     * was closed, and the server would count the play twice.
+     */
+    private val onceHttp: OkHttpClient by lazy {
+        http.newBuilder().retryOnConnectionFailure(false).connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS)).build()
+    }
+
+    /** Tells the server that the song [id] was played. [startedMs]: when it started, 0 = the server takes the time of now. */
+    fun scrobble(id: String, startedMs: Long) {
+        val params = arrayListOf("id" to id, "submission" to "true")
+        if (startedMs > 0) params += "time" to startedMs.toString()
+        post("scrobble", params.toTypedArray(), PLAY_TIMEOUT_S, onceHttp) { body ->
+            parseSubsonic(String(Propfind.readLimited(body.byteStream()), Charsets.UTF_8))
+        }
+    }
+
+    /**
+     * True when the history of Aurral has a play that started at [startedMs] (to the millisecond); null when this cannot be asked
+     * (another server, or a sign-in with no API key). This is the API of Aurral, not of Subsonic.
+     */
+    fun hasPlay(startedMs: Long): Boolean? {
+        val key = (auth as? SubsonicAuth.ApiKey)?.params?.first()?.second ?: return null
+        if (startedMs <= 0) return null
+        for (page in 0 until HISTORY_PAGES) {
+            val url = base.newBuilder().query(null).fragment(null).addPathSegment("api").addPathSegment("play-events")
+                .addQueryParameter("limit", "$HISTORY_PAGE").addQueryParameter("offset", "${page * HISTORY_PAGE}").build()
+            val request = Request.Builder().url(url).header("X-Api-Key", key).build()
+            val events = http.newCall(request).apply { timeout().timeout(PLAY_TIMEOUT_S, TimeUnit.SECONDS) }.execute().use { response ->
+                if (response.code() >= 500 || response.code() == 429) throw SubsonicHttpException(response.code())
+                val text = response.body()?.takeIf { response.isSuccessful }?.let { String(Propfind.readLimited(it.byteStream()), Charsets.UTF_8) }
+                try {
+                    JSONObject(text ?: return null).takeIf { it.has("events") }?.list("events") ?: return null
+                } catch (_: JSONException) {
+                    return null
+                }
+            }
+            if (events.any { it.optLong("playedAt") == startedMs }) return true
+            // The newest come first: the rest is older than this play
+            if (events.size < HISTORY_PAGE || events.last().optLong("playedAt") < startedMs) return false
+        }
+        return null
+    }
+
     private fun formOf(params: Array<out Pair<String, String>>): FormBody {
         val form = FormBody.Builder().add("v", API_VERSION).add("c", CLIENT_NAME).add("f", "json")
         for ((name, value) in auth.params) form.add(name, value)
@@ -172,9 +217,11 @@ class SubsonicClient(baseUrl: String, private val auth: SubsonicAuth, trust: Pin
     }
 
     /** At most [timeoutS] seconds in all. */
-    private fun <T> post(method: String, params: Array<out Pair<String, String>>, timeoutS: Long, read: (ResponseBody) -> T): T {
+    private fun <T> post(
+        method: String, params: Array<out Pair<String, String>>, timeoutS: Long, client: OkHttpClient = http, read: (ResponseBody) -> T
+    ): T {
         val request = Request.Builder().url(urlOf(method)).post(formOf(params)).build()
-        val call = http.newCall(request).apply { timeout().timeout(timeoutS, TimeUnit.SECONDS) }
+        val call = client.newCall(request).apply { timeout().timeout(timeoutS, TimeUnit.SECONDS) }
         call.execute().use { response ->
             if (response.isRedirect) throw SubsonicRedirect()
             if (!response.isSuccessful) throw SubsonicHttpException(response.code())
@@ -191,5 +238,8 @@ class SubsonicClient(baseUrl: String, private val auth: SubsonicAuth, trust: Pin
         const val CLIENT_NAME = "Classy"
         private const val CALL_TIMEOUT_S = 120L
         private const val FILE_TIMEOUT_S = 20L
+        private const val PLAY_TIMEOUT_S = 30L
+        private const val HISTORY_PAGE = 100
+        private const val HISTORY_PAGES = 10
     }
 }

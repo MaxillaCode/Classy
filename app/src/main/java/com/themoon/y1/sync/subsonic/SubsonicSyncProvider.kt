@@ -98,6 +98,11 @@ class SubsonicSyncProvider private constructor(context: Context) {
         get() = prefs.getBoolean("downloads_paused", false)
         set(v) { prefs.edit().putBoolean("downloads_paused", v).apply() }
 
+    /** The server gets the plays of its songs (Aurral sends them on to ListenBrainz). */
+    var scrobbles: Boolean
+        get() = prefs.getBoolean("scrobbles", true)
+        set(v) { prefs.edit().putBoolean("scrobbles", v).apply() }
+
     /** The hours between two automatic syncs of the playlists, 0 = off. */
     var syncHours: Int
         get() = prefs.getInt("sync_hours", 1)

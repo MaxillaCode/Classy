@@ -53,6 +53,7 @@ class ServerAutoSync : BroadcastReceiver() {
             if (!provider.isConfigured() || provider.offline) return
             val net = (app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)?.activeNetworkInfo
             if (net == null || !net.isConnected || net.type != ConnectivityManager.TYPE_WIFI) return
+            ServerScrobbler.getInstance(app).flush()
             val downloads = ServerDownloads.getInstance(app)
             val hours = provider.syncHours
             val now = System.currentTimeMillis()

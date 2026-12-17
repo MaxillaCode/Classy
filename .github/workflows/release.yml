@@ -101,8 +101,8 @@ jobs:
         run: python3 scripts/check_translations.py --strict
 
       - name: Run Unit Tests
-        # Both flavours: the same code, compiled for minSdk 19 (Y2) and 17 (Y1)
-        run: ./gradlew testY2DebugUnitTest testY1DebugUnitTest
+        # This fork builds only for the Y2
+        run: ./gradlew testY2DebugUnitTest
 
       - name: Upload Unit Test Report
         if: always()
@@ -136,8 +136,7 @@ jobs:
           else
             echo "::warning::No release key in the secrets: the APK is signed with a new debug key"
           fi
-          # Builds both flavours: y2 (minSdk 19) and y1 (minSdk 17)
-          ./gradlew assembleRelease -PappVersionCode="$VERSION_CODE" -PappVersionName="$VERSION_NAME" \
+          ./gradlew assembleY2Release -PappVersionCode="$VERSION_CODE" -PappVersionName="$VERSION_NAME" \
             -PappMainCommits="$MAIN_COMMITS" "${SIGNING[@]}"
 
       - name: Package APK and Generate Update Metadata
@@ -146,7 +145,6 @@ jobs:
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           RELEASE_NAME: ${{ steps.version.outputs.release_name }}
           APK_NAME: ${{ steps.version.outputs.apk_name }}
-          APK_NAME_Y1: ${{ steps.version.outputs.apk_name_y1 }}
           TAG_NAME: ${{ steps.version.outputs.tag_name }}
           CHANNEL: ${{ steps.version.outputs.channel }}
           MAIN_COMMITS: ${{ steps.lineage.outputs.main_commits }}
@@ -154,7 +152,6 @@ jobs:
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/y2/release/app-y2-release.apk "dist/$APK_NAME"
-          cp app/build/outputs/apk/y1/release/app-y1-release.apk "dist/$APK_NAME_Y1"
 
           # Writes one update manifest for the APK $1 to the file $2.
           # The APK URL names the tag: beta releases are never "latest", and old manifests keep pointing at their own APK.
@@ -176,9 +173,7 @@ jobs:
           }
 
           # update.json is the Y2 build: the Y2 players with older versions of Classy read it.
-          # The app reads update-y1.json below Android 4.4 (OtaUpdateManager.updateJsonUrl).
           write_manifest "$APK_NAME" dist/update.json
-          write_manifest "$APK_NAME_Y1" dist/update-y1.json
 
       - name: Upload APK and Update Metadata
         uses: actions/upload-artifact@v4
@@ -187,7 +182,6 @@ jobs:
           path: |
             dist/Classy-*.apk
             dist/update.json
-            dist/update-y1.json
           retention-days: 14
 
   build-roms:
@@ -202,14 +196,6 @@ jobs:
             name: "Y2"
             filename: rom_y2.zip
             artifact: rom-y2
-          - type: a
-            name: "Y1 Type A"
-            filename: rom_y1_type_a.zip
-            artifact: rom-y1-type-a
-          - type: b
-            name: "Y1 Type B"
-            filename: rom_y1_type_b.zip
-            artifact: rom-y1-type-b
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -229,11 +215,9 @@ jobs:
         env:
           ROM_TYPE: ${{ matrix.type }}
           APK_NAME: ${{ needs.build-apk.outputs.apk_name }}
-          APK_NAME_Y1: ${{ needs.build-apk.outputs.apk_name_y1 }}
         run: |
           chmod +x scripts/build-rom.sh
-          # The Y2 ROM gets the Y2 build (minSdk 19), the Y1 ROMs (Android 4.2) the Y1 build (minSdk 17)
-          if [ "$ROM_TYPE" = "y2" ]; then APK_PATH="apk_dir/$APK_NAME"; else APK_PATH="apk_dir/$APK_NAME_Y1"; fi
+          APK_PATH="apk_dir/$APK_NAME"
           [ -f "$APK_PATH" ] || { echo "::error::Launcher APK $APK_PATH not found"; ls -l apk_dir; exit 1; }
           echo "Using launcher APK: $APK_PATH"
           mkdir -p dist
@@ -285,24 +269,21 @@ jobs:
           cat << 'EOF' >> release_body.md
           ### Classy Release
 
-          Automated build with full support for **Innioasis Y1** (Type A & Type B) and **Innioasis Y2**.
+          Automated build for the **Innioasis Y2**, with Aurral support.
 
           #### 📦 Release Assets
 
           | File | Target Device | Notes |
           | :--- | :--- | :--- |
           | **`${{ needs.build-apk.outputs.apk_name }}`** | **Innioasis Y2** (Android 4.4) | Standalone launcher APK (sideload or install) |
-          | **`${{ needs.build-apk.outputs.apk_name_y1 }}`** | **Innioasis Y1** (Android 4.2) | Standalone launcher APK (sideload or install) |
-          | **`update.json`** / **`update-y1.json`** | Y2 / Y1 | OTA update metadata for in-app updater |
+          | **`update.json`** | Y2 | OTA update metadata for in-app updater |
           | **`rom_y2.zip`** | **Innioasis Y2** (MT6582) | Complete flashable ROM with dual-storage, watchdog & clickwheel keylayout |
-          | **`rom_y1_type_a.zip`** | **Innioasis Y1** (Type A) | Flashable ROM for Y1 players with original firmware **2.0.0 or higher** |
-          | **`rom_y1_type_b.zip`** | **Innioasis Y1** (Type B) | Flashable ROM for Y1 players with original firmware **below 2.0.0** |
           | **`SHA256SUMS.txt`** | All Files | SHA-256 integrity checksums |
 
           #### ⚡ Flashing Instructions (SP Flash Tool)
           1. Extract the corresponding zip file for your device.
           2. Launch `flash_tool.exe` (or Linux `flash_tool`).
-          3. Load the scatter file (`MT6582_Android_scatter.txt` for Y2, `MT6572_Android_scatter.txt` for Y1).
+          3. Load the scatter file (`MT6582_Android_scatter.txt`).
           4. Select **Firmware Upgrade** or **Download Only**.
           5. Power off the device completely, click **Download**, and connect the USB cable.
 
