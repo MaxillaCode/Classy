@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.android.exoplayer2.ExoPlaybackException
 import com.google.android.exoplayer2.ParserException
 import com.google.android.exoplayer2.audio.AudioSink
+import com.themoon.y1.BuildConfig
 import com.themoon.y1.ClassyApplication
 import com.themoon.y1.sync.subsonic.ServerDownloads
 import com.themoon.y1.sync.subsonic.ServerSong
@@ -14,6 +15,10 @@ import java.io.File
 object Unplayable {
     private val marks: UnplayableSongs by lazy {
         val prefs = ClassyApplication.appContext?.getSharedPreferences("Y1_UNPLAYABLE", Context.MODE_PRIVATE)
+        // Another version can have more decoders: every song gets a new chance
+        if (prefs != null && prefs.getInt("version", 0) != BuildConfig.VERSION_CODE) {
+            prefs.edit().clear().putInt("version", BuildConfig.VERSION_CODE).apply()
+        }
         UnplayableSongs({ prefs?.getString("songs", "").orEmpty() }, { prefs?.edit()?.putString("songs", it)?.apply() })
     }
 
@@ -48,6 +53,11 @@ object Unplayable {
             else -> causes.none { it is AudioSink.InitializationException || it is AudioSink.WriteException }
         }
         for (key in keysOf(file)) marks.failed(key, certain)
+    }
+
+    /** The player has no decoder for [file]. */
+    fun onNoDecoder(file: File) {
+        for (key in keysOf(file)) marks.failed(key, certain = true)
     }
 
     /** [file] has been playing for some seconds. */

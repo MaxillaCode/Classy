@@ -241,6 +241,25 @@ class AudioPlayerManager private constructor() {
                     }
                 }
 
+                /** A song with no decoder gives no error: ExoPlayer would play it to its end in silence. */
+                override fun onTracksChanged(
+                    trackGroups: com.google.android.exoplayer2.source.TrackGroupArray,
+                    trackSelections: com.google.android.exoplayer2.trackselection.TrackSelectionArray
+                ) {
+                    if (trackGroups.length == 0 || (0 until trackSelections.length).any { trackSelections[it] != null }) return
+                    val main = MainActivity.instance ?: return
+                    val file = main.currentPlaylist.getOrNull(main.currentIndex) ?: return
+                    val codec = trackGroups[0].getFormat(0).sampleMimeType
+                    android.util.Log.w("AudioPlayerManager", "No decoder for $codec")
+                    // After this callback: the skip changes the player
+                    positionSaveHandler.post {
+                        if (main.currentPlaylist.getOrNull(main.currentIndex) != file) return@post
+                        Unplayable.onNoDecoder(file)
+                        // A queue with only such songs would go round for ever: no song gives an error that counts
+                        if (main.currentPlaylist.all(Unplayable::isMarked)) stopAfterErrors(main) else handleTrackError("Cannot play this file.")
+                    }
+                }
+
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     if (!isGaplessQueueActive || MainActivity.instance == null) return
                     if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) return
@@ -473,7 +492,8 @@ class AudioPlayerManager private constructor() {
     private fun noteWhenItPlays(track: File) {
         playsHandler.removeCallbacksAndMessages(null)
         playsHandler.postDelayed({
-            if (isPlaying() && currentlyPlayingFilePath == track.absolutePath && getCurrentPosition() > 2000) Unplayable.onPlayed(track)
+            val isHeard = exoPlayer?.audioFormat != null // null: no decoder, so the song plays in silence
+            if (isHeard && isPlaying() && currentlyPlayingFilePath == track.absolutePath && getCurrentPosition() > 2000) Unplayable.onPlayed(track)
         }, 5000)
     }
 
@@ -772,7 +792,8 @@ class AudioPlayerManager private constructor() {
         return lower.endsWith(".mp3") || lower.endsWith(".flac") || lower.endsWith(".wav") ||
                 lower.endsWith(".ogg") || lower.endsWith(".m4a") || lower.endsWith(".aac") ||
                 lower.endsWith(".ape") || lower.endsWith(".wma") || lower.endsWith(".opus") ||
-                lower.endsWith(".m4b") || Aiff.isAiffName(lower)
+                lower.endsWith(".m4b") || lower.endsWith(".ac3") || lower.endsWith(".eac3") ||
+                lower.endsWith(".ec3") || Aiff.isAiffName(lower)
     }
 
     fun playOrPauseMusic() {
