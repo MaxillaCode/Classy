@@ -63,6 +63,8 @@ sealed interface ScreenState {
     data class Jellyfin(val level: JellyfinLevel = JellyfinLevel.Root) : ScreenState
     /** WebDAV sync: the settings, the NAS folders to select, and the files deleted on the NAS. */
     data class WebDav(val level: WebDavLevel = WebDavLevel.Root) : ScreenState
+    /** Subsonic sync: the server and the sign-in. */
+    data object Subsonic : ScreenState
 }
 
 /** The levels of WebDAV sync; each is a back-stack entry. */

@@ -54,6 +54,7 @@ import com.themoon.y1.navigation.PadWheel
 import com.themoon.y1.navigation.ScreenState
 import com.themoon.y1.navigation.SettingsSubMode
 import com.themoon.y1.sync.jellyfin.JellyfinSyncProvider
+import com.themoon.y1.sync.subsonic.SubsonicSyncProvider
 import com.themoon.y1.sync.webdav.WebDavSyncProvider
 import com.themoon.y1.views.ListEdges
 import com.themoon.y1.views.ListItemViewFactory
@@ -79,6 +80,7 @@ class SettingsController(
     private val onOpenEqualizer: () -> Unit,
     private val onOpenJellyfin: () -> Unit,
     private val onOpenWebDav: () -> Unit,
+    private val onOpenSubsonic: () -> Unit,
     private val onOpenUpdateCheck: () -> Unit,
     private val onClearCacheConfirmed: () -> Unit,
     private val resetBacklightTimer: () -> Unit,
@@ -308,6 +310,7 @@ class SettingsController(
         SettingsGroup("Library", listOf(
             action("Jellyfin Sync", { JellyfinSyncProvider.getInstance(activity).getStatusSummary() }, opens = true) { onOpenJellyfin() },
             action("WebDAV Sync", { WebDavSyncProvider.getInstance(activity).getStatusSummary() }, opens = true) { onOpenWebDav() },
+            action("Subsonic Sync", { localize(SubsonicSyncProvider.getInstance(activity).statusSummary()) }, opens = true) { onOpenSubsonic() },
             toggle("No Playlist Duplicates", Prefs.PLAYLIST_NO_DUPLICATES),
             // The account first, then the switch that uses it
             action("Last.fm Account", { lastFmAccountText() }, opens = true) { openLastFmAccount() },
