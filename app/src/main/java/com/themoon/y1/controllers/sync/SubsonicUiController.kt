@@ -9,13 +9,19 @@ import com.themoon.y1.lists.ListScreen
 import com.themoon.y1.lists.ListSpec
 import com.themoon.y1.lists.RowLook
 import com.themoon.y1.lists.RowSpec
+import com.themoon.y1.managers.Plurals
 import com.themoon.y1.navigation.KeyboardTarget
 import com.themoon.y1.navigation.NavigationManager
 import com.themoon.y1.navigation.ScreenState
+import com.themoon.y1.sync.subsonic.ServerAutoSync
+import com.themoon.y1.sync.subsonic.ServerSyncGate
 import com.themoon.y1.sync.subsonic.SubsonicSyncProvider
 import com.themoon.y1.sync.subsonic.subsonicErrorText
 import com.themoon.y1.sync.webdav.findCertNotTrusted
 import com.themoon.y1.views.Notice
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Settings → Library → Subsonic Sync: the server, the sign-in and Test Connection. */
 class SubsonicUiController(
@@ -93,6 +99,18 @@ class SubsonicUiController(
                 refresh()
             })
         }
+        rows += header(localize("Playlists"))
+        rows += value(localize("Automatic Sync"), hoursText(p.syncHours)) {
+            val all = ServerSyncGate.HOURS
+            p.syncHours = all[(all.indexOf(p.syncHours) + 1) % all.size]
+            ServerAutoSync.evaluate(activity.applicationContext)
+            refresh()
+        }
+        rows += RowSpec(
+            localize("Last Synced") + ": " +
+                if (p.lastSync > 0) SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(p.lastSync)) else localize("Never"),
+            RowLook.INFO, key = "\u0000last"
+        )
         rows += value(localize("Log Out / Reset"), "") {
             ActionScreens.open(ActionScreens.Spec(
                 localize("Subsonic Sync"),
@@ -107,6 +125,9 @@ class SubsonicUiController(
         }
         return ListSpec(localize("Subsonic Sync"), rows)
     }
+
+    private fun hoursText(hours: Int): String =
+        if (hours == 0) localize("Off") else Plurals.format(localize, "Every %d Hours", hours)
 
     private fun testConnection() {
         val p = provider

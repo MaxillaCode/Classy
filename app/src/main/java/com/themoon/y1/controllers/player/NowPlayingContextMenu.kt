@@ -69,7 +69,7 @@ object NowPlayingContextMenu {
                 val artist = if (songItem.albumArtist.isNotEmpty()) songItem.albumArtist else songItem.artist
                 if (artist.isNotEmpty()) {
                     // "A;B" opens the songs of A, as the Artists list shows A and B on their own
-                    val firstArtist = ArtistNames.split(artist).firstOrNull() ?: artist
+                    val firstArtist = ArtistNames.listed(artist).firstOrNull() ?: artist
                     rows += ActionScreens.Action(localize("Browse Artist")) { onBrowseArtist(firstArtist) }
                 }
             }

@@ -103,7 +103,10 @@ class LibraryIndex private constructor(
                 // ArtistNames.contains: the whole tag, or one of its names
                 val whole = raw.trim()
                 if (whole.isNotEmpty()) add(field, fold(whole), song)
-                for (name in ArtistNames.split(raw)) add(field, fold(name), song)
+                for (name in ArtistNames.split(raw)) {
+                    add(field, fold(name), song)
+                    add(field, fold(ArtistNames.main(name)), song) // "A feat. B" is also A
+                }
             }
             for (song in songs) {
                 addNames(Field.TRACK_ARTIST, song.artist, song)

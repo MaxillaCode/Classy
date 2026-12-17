@@ -43,6 +43,11 @@ class ServerDownloads private constructor(context: Context) {
     var status = Status()
         private set
 
+    /** The server is asked for the songs of the downloaded lists. */
+    @Volatile
+    var isSyncing = false
+        private set
+
     /** Called on the main thread after a change of [status] or of the downloads. [songs]: a song came or went. */
     var onChange: ((songs: Boolean) -> Unit)? = null
 
@@ -69,6 +74,9 @@ class ServerDownloads private constructor(context: Context) {
         val store = store() ?: return null
         return store.songAt(track.path)?.let { SafeFiles.readBytesFromFile(store.coverFile(it.coverArt)) }
     }
+
+    /** The server song that the file [track] is a download of, or null. */
+    fun songAt(track: File): ServerSong? = if (track.path.contains("/Music/$FOLDER/")) store()?.songAt(track.path) else null
 
     fun isOnline(): Boolean {
         val net = (app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)?.activeNetworkInfo
@@ -107,10 +115,48 @@ class ServerDownloads private constructor(context: Context) {
         executor.execute { run(store) }
     }
 
+    /** Goes on with a queue that waits (the connection is back). Any thread. */
+    fun resume() = executor.execute { store()?.takeIf { it.hasWork() }?.let(::run) }
+
+    /**
+     * Asks the server for the songs of the downloaded lists ([DownloadSync]), then downloads what is new and deletes what
+     * is gone. [done] gets the error, or null, on the main thread.
+     */
+    fun sync(byUser: Boolean, done: (Throwable?) -> Unit = {}) {
+        if (byUser) provider.downloadsPaused = false
+        executor.execute {
+            val store = store()
+            if (store == null || store.lists().isEmpty() || provider.offline) {
+                main.post { done(null) }
+                return@execute
+            }
+            val error = try {
+                isSyncing = true
+                post(songs = false)
+                SyncLocks.hold(app, "Classy:ServerSync", SYNC_LOCK_MS) {
+                    val client = provider.client()
+                    DownloadSync.run(store, SubsonicLibrary { method, params -> client.call(method, *params) }, System.currentTimeMillis())
+                    store.save()
+                }
+                provider.lastSync = System.currentTimeMillis()
+                null
+            } catch (e: Throwable) {
+                Log.w(TAG, "Sync failed: ${e.javaClass.simpleName}")
+                e
+            } finally {
+                isSyncing = false
+            }
+            main.post { done(error) }
+            run(store)
+        }
+    }
+
     /** Stops after the bytes that come now. The part that is here is kept, and goes on later. */
     fun stop() {
         provider.downloadsPaused = true
     }
+
+    private val later = Runnable { start(byUser = false) }
 
     private fun cancelled() = provider.offline || provider.downloadsPaused
 
@@ -126,6 +172,10 @@ class ServerDownloads private constructor(context: Context) {
                 error = SyncLocks.hold(app, "Classy:ServerDownloads", WAKE_LOCK_MS) { downloadAll(store) { changed = true } }
             }
             if (deleteUnwanted(store)) changed = true // removed while the queue ran
+            if (PlaylistFiles.update(store, StoragePaths.getPlaylistsDir())) store.save()
+            // A removed song that plays now goes after it
+            main.removeCallbacks(later)
+            if (store.hasUnwanted()) main.postDelayed(later, LATER_MS)
         } catch (e: Throwable) {
             Log.w(TAG, "Downloads stopped: ${e.javaClass.simpleName}")
             error = e
@@ -142,6 +192,11 @@ class ServerDownloads private constructor(context: Context) {
         var tries = 0
         while (!cancelled()) {
             val song = store.next(failed) ?: break
+            // A new version of the song that plays now: at the next run
+            if (store.fileOf(song.id)?.let { AudioPlayerManager.getInstance().isFileCurrentlyPlaying(it) } == true) {
+                failed += song.id
+                continue
+            }
             status = Status(song.title)
             post(songs = false)
             try {
@@ -203,11 +258,16 @@ class ServerDownloads private constructor(context: Context) {
                 post(songs = false)
             }
         }
-        val target = store.newFile(song, DownloadError.extension(song.suffix, type))
+        val extension = DownloadError.extension(song.suffix, type)
+        val old = store.fileOf(song.id)
+        val target = old?.takeIf { it.extension.equals(extension, ignoreCase = true) } ?: store.newFile(song, extension)
         target.parentFile?.mkdirs()
         replaceFile(part, target)
         tag.delete()
-        val lyrics = saveLyrics(client, song, target)
+        val lyrics = if (target == old && store.hasLyrics(song.id)) true else {
+            if (old != null && store.hasLyrics(song.id)) DownloadStore.lyricsFile(old).delete()
+            saveLyrics(client, song, target)
+        }
         keepCover(store, client, song.coverArt)
         if (!store.setFile(song.id, target, lyrics)) { // the user removed it meanwhile
             target.delete()
@@ -216,6 +276,7 @@ class ServerDownloads private constructor(context: Context) {
         }
         try {
             store.save()
+            if (old != null && old != target) old.delete()
         } catch (e: IOException) {
             // With no record the file would stay for ever: it goes, and the song stays in the queue
             store.dropFile(song.id)
@@ -254,9 +315,8 @@ class ServerDownloads private constructor(context: Context) {
         val player = AudioPlayerManager.getInstance()
         val folders = ArrayList<File>()
         val gone = store.deleteUnwanted { file ->
-            // The song that plays (or is paused) stays until a later run
-            val free = player.currentlyPlayingFilePath != file.path && !player.isFileCurrentlyPlaying(file)
-            (free && file.delete()).also { if (it) folders += file }
+            // The song that plays stays until a later run
+            (!player.isFileCurrentlyPlaying(file) && file.delete()).also { if (it) folders += file }
         }
         if (gone == 0) return false
         for (f in folders) pruneEmptyDirs(f, listOf(store.dir))
@@ -273,6 +333,9 @@ class ServerDownloads private constructor(context: Context) {
         private const val MAX_COVER = 2 * 1024 * 1024
         /** Left free on the storage: the player writes its library and its settings too. */
         private const val RESERVE = 50L * 1024 * 1024
+        private const val SYNC_LOCK_MS = 30 * 60 * 1000L
+        /** The wait before a removed song that still plays is tried again. */
+        private const val LATER_MS = 30_000L
         private const val WAKE_LOCK_MS = 6 * 60 * 60 * 1000L
         /** The waits before the next tries of one song, with a bad connection. */
         private val WAITS_S = intArrayOf(3, 10, 30, 60)

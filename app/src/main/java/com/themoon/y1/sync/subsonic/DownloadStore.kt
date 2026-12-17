@@ -9,8 +9,17 @@ import java.io.File
 import java.io.IOException
 import java.util.Locale
 
-/** An album or a playlist of the server that the user downloaded, or the songs that were downloaded one by one. */
-data class DownloadList(val kind: Kind, val id: String, val name: String, val coverArt: String, val songs: List<String>) {
+/**
+ * An album or a playlist of the server that the user downloaded, or the songs that were downloaded one by one.
+ * [auto]: a playlist that the sync keeps as on the server. [missing]: the songs that the last sync did not find; the next
+ * one that does not find them either removes them. [misses]: the same for the list itself. [file] and [fileHash]: its
+ * playlist file, and what was written to it.
+ */
+data class DownloadList(
+    val kind: Kind, val id: String, val name: String, val coverArt: String, val songs: List<String>,
+    val auto: Boolean = false, val missing: Set<String> = emptySet(), val misses: Int = 0,
+    val file: String = "", val fileHash: String = ""
+) {
     enum class Kind { ALBUM, PLAYLIST, SONGS }
 
     val key: String get() = keyOf(kind, id)
@@ -35,11 +44,18 @@ data class DownloadList(val kind: Kind, val id: String, val name: String, val co
 class DownloadStore(val dir: File, private val server: String) {
 
     /** [file]: the path below [dir], empty until the song is here. [error]: why the last try failed. */
-    private class Entry(var song: ServerSong, var file: String, var lyrics: Boolean, var error: String, val added: Long)
+    private class Entry(
+        var song: ServerSong, var file: String, var lyrics: Boolean, var error: String, val added: Long,
+        /** The server has another file now (a better quality): it is downloaded again. */
+        var outdated: Boolean = false
+    )
 
     private val file = File(dir, ".downloads-$server.json")
     private val songs = LinkedHashMap<String, Entry>()
     private val lists = LinkedHashMap<String, DownloadList>()
+
+    /** The playlist files of lists that were removed, with their hash: to delete. */
+    private val oldFiles = LinkedHashMap<String, String>()
 
     /** Of the file as it was last read or written: another card, or a change by a computer, is seen by it. */
     private var stamp = stampOnDisk()
@@ -58,19 +74,22 @@ class DownloadStore(val dir: File, private val server: String) {
             val root = JSONObject(text)
             for (o in root.list("songs")) {
                 val song = songFrom(o)
-                if (song.id.isNotEmpty()) songs[song.id] = Entry(song, o.text("file"), o.optBoolean("lrc"), o.text("error"), o.optLong("added"))
+                if (song.id.isNotEmpty()) songs[song.id] = Entry(song, o.text("file"), o.optBoolean("lrc"), o.text("error"), o.optLong("added"), o.optBoolean("outdated"))
             }
             for (o in root.list("lists")) {
                 val kind = DownloadList.Kind.values().firstOrNull { it.name == o.text("kind") } ?: continue
-                val ids = o.optJSONArray("songs") ?: JSONArray()
-                val list = DownloadList(kind, o.text("id"), o.text("name"), o.text("cover"),
-                    (0 until ids.length()).map { ids.optString(it) }.filter { it in songs })
+                val list = DownloadList(
+                    kind, o.text("id"), o.text("name"), o.text("cover"), o.texts("songs").filter { it in songs },
+                    o.optBoolean("auto"), o.texts("missing").toSet(), o.optInt("misses"), o.text("file"), o.text("hash")
+                )
                 lists[list.key] = list
             }
+            for (o in root.list("oldFiles")) oldFiles[o.text("file")] = o.text("hash")
         } catch (_: JSONException) {
             // Kept aside and not overwritten: the files it names are then the user's own, and are never deleted
             songs.clear()
             lists.clear()
+            oldFiles.clear()
             file.renameTo(File(dir, file.name + ".bad"))
         }
     }
@@ -80,56 +99,143 @@ class DownloadStore(val dir: File, private val server: String) {
     fun save() {
         val root = JSONObject()
         root.put("songs", JSONArray().also { all ->
-            for (e in songs.values) all.put(jsonOf(e.song).put("file", e.file).put("lrc", e.lyrics).put("error", e.error).put("added", e.added))
+            for (e in songs.values) all.put(jsonOf(e.song).put("file", e.file).put("lrc", e.lyrics).put("error", e.error).put("added", e.added)
+                .put("outdated", e.outdated))
         })
         root.put("lists", JSONArray().also { all ->
             for (l in lists.values) all.put(JSONObject().put("kind", l.kind.name).put("id", l.id).put("name", l.name)
-                .put("cover", l.coverArt).put("songs", JSONArray(l.songs)))
+                .put("cover", l.coverArt).put("songs", JSONArray(l.songs)).put("auto", l.auto).put("missing", JSONArray(l.missing))
+                .put("misses", l.misses).put("file", l.file).put("hash", l.fileHash))
         })
+        root.put("oldFiles", JSONArray().also { all -> for ((f, h) in oldFiles) all.put(JSONObject().put("file", f).put("hash", h)) })
         if (!SafeFiles.writeStringToFile(file, root.toString())) throw IOException("Cannot save the download list")
         stamp = stampOnDisk()
     }
 
     /** Adds the list, or gives a list that is there its new songs. The songs that are here already stay as they are. */
     @Synchronized
-    fun put(kind: DownloadList.Kind, id: String, name: String, coverArt: String, content: List<ServerSong>, now: Long) {
+    fun put(kind: DownloadList.Kind, id: String, name: String, coverArt: String, content: List<ServerSong>, now: Long, auto: Boolean = false) {
+        val key = DownloadList.keyOf(kind, id)
+        keepMoved(lists[key]?.songs.orEmpty(), content)
         for (s in content) want(s, now)
-        val list = DownloadList(kind, id, name, coverArt, content.map { it.id }.distinct())
-        lists[list.key] = list
+        val old = lists[key] ?: DownloadList(kind, id, name, coverArt, emptyList())
+        lists[key] = old.copy(
+            name = name, coverArt = coverArt, songs = content.map { it.id }.distinct(), auto = auto || old.auto, missing = emptySet(), misses = 0
+        )
         dropUnwantedEntries()
+    }
+
+    @Synchronized
+    fun setAuto(key: String, auto: Boolean) {
+        lists[key]?.let { lists[key] = it.copy(auto = auto) }
+    }
+
+    /**
+     * The server has [content] for the list [key] now. New songs go in the queue. A song that is gone stays for one more
+     * sync, because a server can miss songs for a moment. An empty answer for a list with songs changes nothing.
+     */
+    @Synchronized
+    fun sync(key: String, content: List<ServerSong>, now: Long) {
+        if (content.isEmpty()) return
+        keepMoved(lists[key]?.songs.orEmpty(), content)
+        val old = lists[key] ?: return // removed while the server answered
+        for (s in content) want(s, now)
+        val ids = content.map { it.id }.distinct()
+        val gone = old.songs - ids.toSet()
+        val stay = gone.filter { it !in old.missing }
+        lists[key] = old.copy(songs = ids + stay, missing = stay.toSet(), misses = 0)
+        dropUnwantedEntries()
+    }
+
+    /** The server does not have the songs [gone] of the list [key] any more: they go the second time. */
+    @Synchronized
+    fun markGone(key: String, gone: Set<String>) {
+        val old = lists[key] ?: return
+        val left = old.songs.filter { it !in gone || it !in old.missing }
+        if (left.isEmpty()) return dropList(key)
+        lists[key] = old.copy(songs = left, missing = gone.filterTo(HashSet()) { it in left }, misses = 0)
+        dropUnwantedEntries()
+    }
+
+    /** The server does not have the list [key] any more: it goes the second time. */
+    @Synchronized
+    fun markListGone(key: String) {
+        val old = lists[key] ?: return
+        if (old.misses > 0) dropList(key) else lists[key] = old.copy(misses = 1)
+    }
+
+    private fun dropList(key: String) {
+        lists.remove(key)?.let { if (it.file.isNotEmpty()) oldFiles[it.file] = it.fileHash }
+        dropUnwantedEntries()
+    }
+
+    /**
+     * Aurral gives a playlist song a new id when it comes into its library. The file of such a song of [old] stays with
+     * the new id: the same recording, and the old id is not in [content] any more.
+     */
+    private fun keepMoved(old: List<String>, content: List<ServerSong>) {
+        val ids = content.mapTo(HashSet()) { it.id }
+        val left = old.filter { it !in ids }.mapNotNull { songs[it] }.filter { it.file.isNotEmpty() }
+        if (left.isEmpty()) return
+        val byRecording = left.associateByTo(HashMap()) { it.song.recording }
+        for (s in content) {
+            if (songs[s.id]?.file?.isNotEmpty() == true) continue
+            val e = byRecording.remove(s.recording) ?: continue
+            val from = e.song.id
+            songs.remove(from)
+            songs[s.id] = Entry(s, e.file, e.lyrics, "", e.added)
+            for ((k, l) in lists.entries.toList()) if (from in l.songs) {
+                lists[k] = l.copy(songs = l.songs.map { if (it == from) s.id else it }.distinct(), missing = l.missing - from)
+            }
+        }
+    }
+
+    @Synchronized
+    fun setPlaylistFile(key: String, path: String, hash: String) {
+        lists[key]?.let { lists[key] = it.copy(file = path, fileHash = hash) }
+    }
+
+    /** Gives each playlist file of a removed list to [delete], and forgets it. */
+    @Synchronized
+    fun dropOldFiles(delete: (path: String, hash: String) -> Unit): Boolean {
+        if (oldFiles.isEmpty()) return false
+        for ((path, hash) in oldFiles) delete(path, hash)
+        oldFiles.clear()
+        return true
     }
 
     @Synchronized
     fun putSong(song: ServerSong, now: Long) {
         want(song, now)
-        val old = lists[DownloadList.SONGS_KEY]?.songs.orEmpty()
-        lists[DownloadList.SONGS_KEY] = DownloadList(DownloadList.Kind.SONGS, "", "", "", (old + song.id).distinct())
+        val old = lists[DownloadList.SONGS_KEY] ?: DownloadList(DownloadList.Kind.SONGS, "", "", "", emptyList())
+        lists[DownloadList.SONGS_KEY] = old.copy(songs = (old.songs + song.id).distinct(), missing = old.missing - song.id)
     }
 
     private fun want(song: ServerSong, now: Long) {
         val old = songs[song.id]
-        if (old == null) songs[song.id] = Entry(song, "", false, "", now) else old.song = song
+        if (old == null) {
+            songs[song.id] = Entry(song, "", false, "", now)
+            return
+        }
+        if (old.file.isNotEmpty() && song.size > 0 && old.song.size > 0 && song.size != old.song.size) old.outdated = true
+        old.song = song
     }
 
     @Synchronized
-    fun remove(key: String) {
-        lists.remove(key)
-        dropUnwantedEntries()
-    }
+    fun remove(key: String) = dropList(key)
 
     /** Removes [id] from the single songs. It stays when an album or a playlist has it. */
     @Synchronized
     fun removeSong(id: String) {
-        val left = lists[DownloadList.SONGS_KEY]?.songs.orEmpty() - id
-        if (left.isEmpty()) lists.remove(DownloadList.SONGS_KEY)
-        else lists[DownloadList.SONGS_KEY] = DownloadList(DownloadList.Kind.SONGS, "", "", "", left)
+        val old = lists[DownloadList.SONGS_KEY] ?: return
+        val left = old.songs - id
+        if (left.isEmpty()) lists.remove(DownloadList.SONGS_KEY) else lists[DownloadList.SONGS_KEY] = old.copy(songs = left)
         dropUnwantedEntries()
     }
 
     @Synchronized
     fun removeAll() {
-        lists.clear()
-        dropUnwantedEntries()
+        for (key in lists.keys.toList()) dropList(key)
     }
 
     private fun wanted(): Set<String> = lists.values.flatMapTo(HashSet()) { it.songs }
@@ -195,14 +301,18 @@ class DownloadStore(val dir: File, private val server: String) {
     fun next(skip: Set<String>): ServerSong? {
         for (list in lists.values) for (id in list.songs) {
             val e = songs[id] ?: continue
-            if (e.file.isEmpty() && id !in skip) return e.song
+            if ((e.file.isEmpty() || e.outdated) && id !in skip) return e.song
         }
         return null
     }
 
     /** Songs to download, or files to delete. */
     @Synchronized
-    fun hasWork(): Boolean = next(emptySet()) != null || wanted().let { w -> songs.any { it.value.file.isNotEmpty() && it.key !in w } }
+    fun hasWork(): Boolean = next(emptySet()) != null || hasUnwanted()
+
+    /** Files to delete. */
+    @Synchronized
+    fun hasUnwanted(): Boolean = wanted().let { w -> songs.any { it.value.file.isNotEmpty() && it.key !in w } }
 
     /** Where the song goes: "Artist/Album/03 Title.mp3", with " (2)" when another file has this name. */
     @Synchronized
@@ -227,6 +337,10 @@ class DownloadStore(val dir: File, private val server: String) {
         return if (name.startsWith(".")) "_" + name.drop(1) else name
     }
 
+    /** The song has lyrics that were saved with it. */
+    @Synchronized
+    fun hasLyrics(id: String): Boolean = songs[id]?.lyrics == true
+
     /** Records the file of [id]. False when the song is not wanted any more: the caller deletes the file. */
     @Synchronized
     fun setFile(id: String, file: File, lyrics: Boolean): Boolean {
@@ -234,6 +348,7 @@ class DownloadStore(val dir: File, private val server: String) {
         e.file = file.path.removePrefix(dir.path + "/")
         e.lyrics = lyrics
         e.error = ""
+        e.outdated = false
         return true
     }
 
@@ -296,6 +411,9 @@ class DownloadStore(val dir: File, private val server: String) {
 
     companion object {
         private const val MAX_NAME = 80
+
+        private fun JSONObject.texts(name: String): List<String> =
+            optJSONArray(name)?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
 
         fun lyricsFile(song: File): File = File(song.parentFile, song.nameWithoutExtension + ".lrc")
 

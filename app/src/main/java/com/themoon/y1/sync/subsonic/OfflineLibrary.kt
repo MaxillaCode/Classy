@@ -1,5 +1,6 @@
 package com.themoon.y1.sync.subsonic
 
+import com.themoon.y1.models.ArtistNames
 import com.themoon.y1.models.SortName
 
 /** The lists of Main menu → Aurral with only the songs that are on the player, from [store]. No network. */
@@ -14,17 +15,17 @@ class OfflineLibrary(private val store: DownloadStore) : ServerLibrary {
     /** The albums in the order of [songs]: the last downloaded first. */
     private val albums: List<ServerAlbum> by lazy {
         songs.groupBy(::albumIdOf).map { (id, list) ->
-            val artist = list.groupingBy { it.artist }.eachCount().maxByOrNull { it.value }!!.key
+            val artist = list.groupingBy { ArtistNames.main(it.artist) }.eachCount().maxByOrNull { it.value }!!.key
             ServerAlbum(id, list.first().album, artist, 0, list.first().coverArt)
         }
     }
 
     override fun artists(): List<ServerArtist> =
-        songs.map { it.artist }.distinct().sortedWith(names).map { ServerArtist("", it) }
+        ArtistNames.distinctIgnoringCase(songs.flatMap { ArtistNames.listed(it.artist) }).sortedWith(names).map { ServerArtist("", it) }
 
     /** By name: the id of an online list tells nothing here. */
     override fun artistAlbums(id: String, name: String): List<ServerAlbum> {
-        val own = songs.filter { it.artist.equals(name, ignoreCase = true) }.mapTo(HashSet(), ::albumIdOf)
+        val own = songs.filter { ArtistNames.contains(it.artist, name) }.mapTo(HashSet(), ::albumIdOf)
         return albums.filter { it.id in own }.sortedWith { a, b -> names.compare(a.name, b.name) }
     }
 

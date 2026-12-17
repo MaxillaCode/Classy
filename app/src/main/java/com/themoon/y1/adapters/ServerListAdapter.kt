@@ -9,10 +9,14 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.themoon.y1.lists.ArtRow
 import com.themoon.y1.lists.RowTexts
+import com.themoon.y1.managers.Unplayable
 import com.themoon.y1.sync.subsonic.ServerRow
 import com.themoon.y1.sync.subsonic.SubsonicCovers
 import com.themoon.y1.views.ClassyMetrics
 import com.themoon.y1.views.ListItemViewFactory
+
+/** [isHere]: all of it is on the player (the green check). [text] comes before the second line ("3/12"). */
+class Mark(val isHere: Boolean, val text: String = "")
 
 /** The rows of a server list: plain name rows (artists), or rows with a cover, a second line or a time. */
 class ServerListAdapter(
@@ -21,8 +25,8 @@ class ServerListAdapter(
     private val covers: SubsonicCovers,
     private val clickFeedback: () -> Unit,
     private val onOpen: (position: Int, row: ServerRow) -> Unit,
-    /** The text before the second line ("Downloaded", "3/12"), or empty. It can change while the list shows ([refreshMarks]). */
-    private val mark: (row: ServerRow) -> String,
+    /** How much of the row is on the player. It can change while the list shows ([refreshMarks]). */
+    private val mark: (row: ServerRow) -> Mark,
     /** The hold on a row; false when the row has no options. */
     private val onHold: (row: ServerRow) -> Boolean
 ) : BaseAdapter(), RowTexts {
@@ -35,8 +39,12 @@ class ServerListAdapter(
         for ((art, row) in bound) bind(art, row)
     }
 
-    private fun bind(art: ArtRow, row: ServerRow) =
-        art.bind(row.title, listOf(mark(row), row.line2).filter { it.isNotEmpty() }.joinToString(" • "), row.time)
+    private fun bind(art: ArtRow, row: ServerRow) {
+        val mark = mark(row)
+        art.bind(row.title, listOf(mark.text, row.line2).filter { it.isNotEmpty() }.joinToString(" • "), row.time)
+        art.setHere(mark.isHere)
+        art.setGrey(row.song?.let(Unplayable::isMarked) == true)
+    }
 
     override fun getCount(): Int = rows.size
     /** The text: Back finds the row again by it (ListRows). */

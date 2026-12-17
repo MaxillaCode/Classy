@@ -90,6 +90,15 @@ class SubsonicLibrary(private val call: (method: String, params: Array<out Pair<
 
     override fun songs(): List<ServerSong> = emptyList()
 
+    /** True when the server does not have the song [id] any more. */
+    fun isGone(id: String): Boolean = try {
+        get("getSong", "id" to id)
+        false
+    } catch (e: SubsonicException) {
+        if (e.code != NOT_FOUND) throw e
+        true
+    }
+
     /** The starred artists, albums and songs. A song that is on several albums comes once for each: kept once. */
     override fun favorites(): ServerFavorites = get("getStarred2").child("starred2").let { s ->
         ServerFavorites(
@@ -115,6 +124,9 @@ class SubsonicLibrary(private val call: (method: String, params: Array<out Pair<
 
     companion object {
         const val PAGE = 500
+
+        /** The Subsonic error of something that the server does not have. */
+        const val NOT_FOUND = 70
     }
 }
 

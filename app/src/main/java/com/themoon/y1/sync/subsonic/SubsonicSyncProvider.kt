@@ -98,6 +98,20 @@ class SubsonicSyncProvider private constructor(context: Context) {
         get() = prefs.getBoolean("downloads_paused", false)
         set(v) { prefs.edit().putBoolean("downloads_paused", v).apply() }
 
+    /** The hours between two automatic syncs of the playlists, 0 = off. */
+    var syncHours: Int
+        get() = prefs.getInt("sync_hours", 1)
+        set(v) { prefs.edit().putInt("sync_hours", v).apply() }
+
+    /** The end of the last sync that worked, and the start of the last automatic try. */
+    var lastSync: Long
+        get() = prefs.getLong("last_sync", 0)
+        set(v) { prefs.edit().putLong("last_sync", v).apply() }
+
+    var lastTry: Long
+        get() = prefs.getLong("last_try", 0)
+        set(v) { prefs.edit().putLong("last_try", v).apply() }
+
     /** The same for each address and sign-in of one server: the name of its downloads on the card. */
     fun serverKey(): String? = serverUri(url)?.let { u ->
         md5Hex(serverHost(url).orEmpty().lowercase(Locale.ROOT) + u.path.orEmpty().trimEnd('/')).take(12)

@@ -185,6 +185,7 @@ class AudioPlayerManager private constructor() {
                         MainActivity.instance?.consecutiveErrorCount = 0
                         if (playWhenReady) {
                             startPeriodicPositionSaver()
+                            MainActivity.instance?.currentPlaylist?.getOrNull(MainActivity.instance?.currentIndex ?: -1)?.let(::noteWhenItPlays)
                         } else {
                             stopPeriodicPositionSaver()
                         }
@@ -229,6 +230,7 @@ class AudioPlayerManager private constructor() {
                     isPlayingActive = false
                     val currentPath = MainActivity.instance?.let { it.currentPlaylist.getOrNull(it.currentIndex)?.absolutePath }
                     android.util.Log.e("AudioPlayerManager", "ExoPlayer playback error on $currentPath: ${error.message}", error)
+                    failedTrack(error)?.let { Unplayable.onError(it, error) }
                     if (currentPath?.startsWith("/PODCAST_STREAM") == true) {
                         handleStreamError(PodcastStreamError.reason(error))
                     } else if (ServerStreams.isStream(currentPath)) {
@@ -451,6 +453,30 @@ class AudioPlayerManager private constructor() {
         savePlaybackState(sync = true)
     }
 
+    private val playsHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * The track of [error], or null when that cannot be told: in a gapless queue the decoder already works on the next
+     * track while the one before it still plays.
+     */
+    private fun failedTrack(error: ExoPlaybackException): File? {
+        val main = MainActivity.instance ?: return null
+        if (!isGaplessQueueActive) return main.currentPlaylist.getOrNull(main.currentIndex)
+        val uid = error.mediaPeriodId?.periodUid ?: return null
+        val timeline = exoPlayer?.currentTimeline ?: return null
+        val period = timeline.getIndexOfPeriod(uid)
+        if (period == C.INDEX_UNSET) return null
+        return main.currentPlaylist.getOrNull(timeline.getPeriod(period, com.google.android.exoplayer2.Timeline.Period()).windowIndex)
+    }
+
+    /** [track] counts as a song that plays when it still does so after some seconds. */
+    private fun noteWhenItPlays(track: File) {
+        playsHandler.removeCallbacksAndMessages(null)
+        playsHandler.postDelayed({
+            if (isPlaying() && currentlyPlayingFilePath == track.absolutePath && getCurrentPosition() > 2000) Unplayable.onPlayed(track)
+        }, 5000)
+    }
+
     /**
      * The player cannot play the current track: skip to the next track ([afterTrackError]). The last track of the
      * queue stops at the queue end as a track end does, except with Repeat All. After one error for each track of the
@@ -537,11 +563,11 @@ class AudioPlayerManager private constructor() {
         val main = MainActivity.instance ?: return
         initPlayer(main)
 
-        val newList = ArrayList(list)
-        if (newList.isEmpty()) return
-
-        var targetIndex = index
-        if (targetIndex < 0 || targetIndex >= newList.size) targetIndex = 0
+        if (list.isEmpty()) return
+        val chosen = if (index in list.indices) index else 0
+        // Without the songs that this player cannot play, but with the one that the user chose
+        val (playable, targetIndex) = UnplayableSongs.playable(list, chosen, Unplayable::isMarked)
+        val newList = ArrayList(playable)
         val targetSong = newList[targetIndex]
 
         main.originalPlaylist.clear()

@@ -197,6 +197,8 @@ class MainActivity : Activity(), InputRouter.VolumeAdjuster {
         }
     var isLongPressConsumed: Boolean = false
     var isMediaLongPressConsumed: Boolean = false
+    /** A rescan was asked for while a scan ran: it starts at the end of that scan. */
+    var isRescanWanted: Boolean = false
 
     var isFakeScreenOff: Boolean = false
 
@@ -1542,7 +1544,8 @@ class MainActivity : Activity(), InputRouter.VolumeAdjuster {
                     Notice.show(this@MainActivity, t("Rebuilding album cover cache..."))
                 }
                 "com.themoon.y1.RESCAN_LIBRARY" -> {
-                    startMediaLibraryScan()
+                    // Files changed while a scan runs: it can have passed them already, so scan again after it
+                    if (isCustomScanning) isRescanWanted = true else startMediaLibraryScan()
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     isScreenSleeping = false
