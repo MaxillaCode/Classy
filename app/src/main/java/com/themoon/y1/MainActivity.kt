@@ -61,6 +61,8 @@ import com.themoon.y1.controllers.settings.EqualizerController
 import com.themoon.y1.controllers.settings.SettingsController
 import com.themoon.y1.controllers.storage.StorageController
 import com.themoon.y1.controllers.sync.JellyfinUiController
+import com.themoon.y1.controllers.sync.ServerBrowserController
+import com.themoon.y1.controllers.sync.SubsonicUiController
 import com.themoon.y1.controllers.sync.WebDavUiController
 import com.themoon.y1.controllers.videos.VideoBrowserController
 import com.themoon.y1.controllers.videos.VideoPlayerController
@@ -136,6 +138,7 @@ class MainActivity : Activity(), InputRouter.VolumeAdjuster {
         const val STATE_PHOTO_VIEWER = 23
         const val STATE_WEBDAV = 24
         const val STATE_SLEEP_TIMER = 25
+        const val STATE_SUBSONIC = 26
 
         const val VIRTUAL_VOLUME_STEPS = VolumeSteps.STEPS
 
@@ -378,6 +381,8 @@ class MainActivity : Activity(), InputRouter.VolumeAdjuster {
     lateinit var storageController: StorageController
     lateinit var jellyfinUiController: JellyfinUiController
     lateinit var webDavUiController: WebDavUiController
+    lateinit var subsonicUiController: SubsonicUiController
+    lateinit var serverBrowserController: ServerBrowserController
     lateinit var webServerController: WebServerController
     var otaUpdateManager: OtaUpdateManager? = null
     var externalSdMountMonitor: ExternalSdMountMonitor? = null
@@ -729,10 +734,12 @@ class MainActivity : Activity(), InputRouter.VolumeAdjuster {
             }
             is ScreenState.Playlists, is ScreenState.M3uPlaylistSongs, is ScreenState.SmartPlaylistSongs -> STATE_BROWSER
             is ScreenState.Podcasts, is ScreenState.PodcastEpisodes, is ScreenState.PodcastManage -> STATE_BROWSER
+            is ScreenState.Server -> STATE_BROWSER
             is ScreenState.Equalizer -> STATE_EQUALIZER
             is ScreenState.FmRadio, is ScreenState.FmRadioMenu, is ScreenState.FmRadioSaved -> STATE_FM_RADIO
             is ScreenState.Jellyfin -> STATE_JELLYFIN
             is ScreenState.WebDav -> STATE_WEBDAV
+            is ScreenState.Subsonic -> STATE_SUBSONIC
             is ScreenState.Player -> STATE_PLAYER
             is ScreenState.Settings -> {
                 when (state.subMode) {
@@ -1334,6 +1341,7 @@ class MainActivity : Activity(), InputRouter.VolumeAdjuster {
             STATE_EQUALIZER -> t("Equalizer")
             STATE_JELLYFIN -> t("Jellyfin")
             STATE_WEBDAV -> t("WebDAV Sync")
+            STATE_SUBSONIC -> t("Subsonic Sync")
             STATE_GAMES -> t("Games")
             STATE_BOOKS -> t("Books")
             STATE_PHOTOS -> t("Photos")
