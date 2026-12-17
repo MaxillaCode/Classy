@@ -1,6 +1,7 @@
 package com.themoon.y1.sync.subsonic
 
 import android.content.Context
+import com.themoon.y1.io.SafeFiles
 import java.io.File
 import java.io.IOException
 import java.util.Collections
@@ -25,7 +26,10 @@ object SubsonicArt {
 
     /** The cover [id] with sides of about [px], or null when there is none or no connection. Worker thread. */
     fun read(context: Context, id: String, px: Int): ByteArray? {
-        if (isMissing(id)) return null
+        if (id.isEmpty()) return null
+        // The cover of a download is kept with it, for a player with no connection
+        ServerDownloads.getInstance(context).store()?.coverFile(id)?.let { kept -> SafeFiles.readBytesFromFile(kept)?.let { return it } }
+        if (isMissing(id) || SubsonicSyncProvider.getInstance(context).offline) return null
         val file = File(dir(context), md5Hex("$id\n$px"))
         return try {
             if (file.isFile) file.readBytes()

@@ -45,6 +45,7 @@ import com.themoon.y1.io.SafeFiles
 import com.themoon.y1.podcasts.PodcastCover
 import com.themoon.y1.podcasts.PodcastHttp
 import com.themoon.y1.podcasts.PodcastStreamError
+import com.themoon.y1.sync.subsonic.ServerDownloads
 import com.themoon.y1.sync.subsonic.ServerStreamError
 import com.themoon.y1.sync.subsonic.ServerStreamResolver
 import com.themoon.y1.sync.subsonic.ServerStreams
@@ -1384,6 +1385,12 @@ class AudioPlayerManager private constructor() {
             try {
                 art.embedded = ArtDecode.decode(bytes, 2)
             } catch (ignored: Throwable) {}
+            if (art.embedded != null) return
+        }
+        // A download from the server with no cover in the file: the one that was kept with it
+        ServerDownloads.getInstance(main).coverOf(track)?.let { data ->
+            art.bytes = data
+            art.embedded = ArtDecode.decodeToFit(data, SubsonicArt.PLAYER_PX)
             if (art.embedded != null) return
         }
 

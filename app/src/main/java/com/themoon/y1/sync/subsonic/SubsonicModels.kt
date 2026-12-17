@@ -25,23 +25,37 @@ data class ServerSong(
 
 data class ServerFavorites(val artists: List<ServerArtist>, val albums: List<ServerAlbum>, val songs: List<ServerSong>)
 
+/** Where the lists of Main menu → Aurral come from: the server ([SubsonicLibrary]) or the player ([OfflineLibrary]). */
+interface ServerLibrary {
+    fun artists(): List<ServerArtist>
+    fun artistAlbums(id: String, name: String): List<ServerAlbum>
+    fun albums(): List<ServerAlbum>
+    fun newestAlbums(): List<ServerAlbum>
+    fun albumSongs(id: String): List<ServerSong>
+    fun playlists(): List<ServerPlaylist>
+    fun playlistSongs(id: String): List<ServerSong>
+    fun favorites(): ServerFavorites
+    /** All songs, A to Z: only of the player (the server has no such list). */
+    fun songs(): List<ServerSong>
+}
+
 /**
  * The lists of the server, from [call] (the method and its parameters; [SubsonicClient.call]). Only the fields of the
  * standard API are needed; a missing field is empty. Each function does network requests: call it on a worker thread.
  */
-class SubsonicLibrary(private val call: (method: String, params: Array<out Pair<String, String>>) -> JSONObject) {
+class SubsonicLibrary(private val call: (method: String, params: Array<out Pair<String, String>>) -> JSONObject) : ServerLibrary {
 
     private fun get(method: String, vararg params: Pair<String, String>): JSONObject = call(method, params)
 
     /** All artists, A to Z. */
-    fun artists(): List<ServerArtist> =
+    override fun artists(): List<ServerArtist> =
         get("getArtists").child("artists").list("index").flatMap { it.list("artist") }.map(::artist).sortedByName { it.name }
 
     /** The albums of an artist, in the order of the server. */
-    fun artistAlbums(id: String): List<ServerAlbum> = get("getArtist", "id" to id).child("artist").list("album").map(::album)
+    override fun artistAlbums(id: String, name: String): List<ServerAlbum> = get("getArtist", "id" to id).child("artist").list("album").map(::album)
 
     /** All albums, A to Z. The server gives at most [PAGE] at a time. */
-    fun albums(): List<ServerAlbum> {
+    override fun albums(): List<ServerAlbum> {
         val all = LinkedHashMap<String, ServerAlbum>()
         var offset = 0
         while (true) {
@@ -56,26 +70,28 @@ class SubsonicLibrary(private val call: (method: String, params: Array<out Pair<
     }
 
     /** The albums that the server got last, the newest first. */
-    fun newestAlbums(count: Int = 50): List<ServerAlbum> = albumPage("newest", count, 0)
+    override fun newestAlbums(): List<ServerAlbum> = albumPage("newest", 50, 0)
 
     private fun albumPage(type: String, size: Int, offset: Int): List<ServerAlbum> =
         get("getAlbumList2", "type" to type, "size" to size.toString(), "offset" to offset.toString())
             .child("albumList2").list("album").map(::album)
 
     /** The songs of an album, by disc and track. */
-    fun albumSongs(id: String): List<ServerSong> =
+    override fun albumSongs(id: String): List<ServerSong> =
         get("getAlbum", "id" to id).child("album").list("song").map(::song).sortedWith(compareBy({ it.disc }, { it.track }))
 
-    fun playlists(): List<ServerPlaylist> = get("getPlaylists").child("playlists").list("playlist").map {
+    override fun playlists(): List<ServerPlaylist> = get("getPlaylists").child("playlists").list("playlist").map {
         ServerPlaylist(it.text("id"), it.text("name"), it.optInt("songCount", 0), it.text("coverArt"))
     }.sortedByName { it.name }
 
     /** The songs of a playlist, in its order. */
-    fun playlistSongs(id: String): List<ServerSong> =
+    override fun playlistSongs(id: String): List<ServerSong> =
         get("getPlaylist", "id" to id).child("playlist").list("entry").map(::song)
 
+    override fun songs(): List<ServerSong> = emptyList()
+
     /** The starred artists, albums and songs. A song that is on several albums comes once for each: kept once. */
-    fun favorites(): ServerFavorites = get("getStarred2").child("starred2").let { s ->
+    override fun favorites(): ServerFavorites = get("getStarred2").child("starred2").let { s ->
         ServerFavorites(
             s.list("artist").map(::artist), s.list("album").map(::album), s.list("song").map(::song).distinctBy { it.recording }
         )

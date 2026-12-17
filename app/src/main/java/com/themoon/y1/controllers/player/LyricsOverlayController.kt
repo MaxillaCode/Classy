@@ -39,6 +39,9 @@ import com.themoon.y1.views.ClassyTextView
 /** Line ends of a lyrics file: CRLF, LF and CR only (as readLine). */
 private val LINE_END = Regex("\r\n|\r|\n")
 
+/** A tag line of an .lrc file: "[ar:Name]". */
+private val LRC_TAG = Regex("\\uFEFF?\\s*\\[[A-Za-z#]+:.*]\\s*")
+
 /**
  * Controller and parser for synchronized LRC, embedded USLT ID3, and M4B chapter lyrics.
  * Manages the overlay ScrollView and synchronized highlight updates.
@@ -390,8 +393,13 @@ class LyricsOverlayController(
                         }
                     }
                     br.close()
-                    data.timestamps = ArrayList(data.synced.keys)
-                    return data
+                    if (data.synced.isNotEmpty()) {
+                        data.timestamps = ArrayList(data.synced.keys)
+                        return data
+                    }
+                    // No times: the lines are plain lyrics, without the tags of the file ("[ar:Name]")
+                    readText(lrcFile.readLines().filterNot { LRC_TAG.matches(it) }.joinToString("\n"), data)
+                    if (data.plain != null) return data
                 } catch (ignored: Exception) {}
             }
         }

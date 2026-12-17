@@ -21,8 +21,22 @@ class ServerListAdapter(
     private val covers: SubsonicCovers,
     private val clickFeedback: () -> Unit,
     private val onOpen: (position: Int, row: ServerRow) -> Unit,
-    private val onHoldSong: (row: ServerRow) -> Unit
+    /** The text before the second line ("Downloaded", "3/12"), or empty. It can change while the list shows ([refreshMarks]). */
+    private val mark: (row: ServerRow) -> String,
+    /** The hold on a row; false when the row has no options. */
+    private val onHold: (row: ServerRow) -> Boolean
 ) : BaseAdapter(), RowTexts {
+
+    /** The rows that the views show now. */
+    private val bound = HashMap<ArtRow, ServerRow>()
+
+    /** Shows the marks again, only in the views: a new layout of the list would lose the selected row. */
+    fun refreshMarks() {
+        for ((art, row) in bound) bind(art, row)
+    }
+
+    private fun bind(art: ArtRow, row: ServerRow) =
+        art.bind(row.title, listOf(mark(row), row.line2).filter { it.isNotEmpty() }.joinToString(" • "), row.time)
 
     override fun getCount(): Int = rows.size
     /** The text: Back finds the row again by it (ListRows). */
@@ -43,17 +57,15 @@ class ServerListAdapter(
             onOpen(position, row)
         }
         view.setOnLongClickListener {
-            if (row.song == null) return@setOnLongClickListener false
-            clickFeedback()
-            onHoldSong(row)
-            true
+            onHold(row).also { if (it) clickFeedback() }
         }
         return view
     }
 
     private fun artRow(convertView: View?, row: ServerRow): View {
         val art = ArtRow.of(convertView, context)
-        art.bind(row.title, row.line2, row.time)
+        bound[art] = row
+        bind(art, row)
         val cover = row.cover
         if (cover == null) {
             art.image.tag = null // a cover that is still on its way does not go into this row

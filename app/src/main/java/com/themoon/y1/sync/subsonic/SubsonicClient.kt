@@ -11,7 +11,10 @@ import okhttp3.ResponseBody
 import okio.Buffer
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 
@@ -112,6 +115,53 @@ class SubsonicClient(baseUrl: String, private val auth: SubsonicAuth, trust: Pin
             }
             response
         }.build()
+    }
+
+    /**
+     * Downloads the original file of the song [id] into [part]. A [part] that is there already goes on where it
+     * stopped, when the server still has the same file ([tag] keeps its ETag). [progress]: the bytes so far and the size
+     * (-1 = not known). Returns the content type.
+     */
+    fun download(id: String, part: File, tag: File, cancelled: () -> Boolean, progress: (Long, Long) -> Unit): String {
+        val etag = if (part.isFile && tag.isFile) tag.readText() else ""
+        val have = if (etag.isEmpty()) 0L else part.length()
+        val request = Request.Builder().url(urlOf("download")).post(formOf(arrayOf("id" to id)))
+            .header("Accept-Encoding", "identity") // the bytes that come are the bytes of the file
+        // If-Range: another file now = the answer is the whole new file, not the rest of it
+        if (have > 0) request.header("Range", "bytes=$have-").header("If-Range", etag)
+        streamHttp.newCall(request.build()).execute().use { response ->
+            if (response.isRedirect) throw SubsonicRedirect()
+            if (response.code() == 416) { // nothing is left of this file, or the part is too long: start again
+                part.delete()
+                throw IOException("Short download")
+            }
+            if (!response.isSuccessful) throw SubsonicHttpException(response.code())
+            val body = response.body() ?: throw NotSubsonic()
+            val goesOn = response.code() == 206 && response.header("Content-Range").orEmpty().startsWith("bytes $have-")
+            if (response.code() == 206 && !goesOn) throw IOException("Wrong range")
+            var total = if (goesOn) have else 0L
+            val size = if (body.contentLength() >= 0) total + body.contentLength() else -1L
+            if (!goesOn) {
+                tag.delete()
+                part.delete()
+                response.header("ETag")?.let { tag.writeText(it) }
+            }
+            FileOutputStream(part, goesOn).use { out ->
+                val input = body.byteStream()
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    if (cancelled()) throw CancellationException("Download cancelled")
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                    total += n
+                    progress(total, size)
+                }
+                out.fd.sync()
+            }
+            if (total == 0L || (size >= 0 && total != size)) throw IOException("Short download")
+            return body.contentType()?.toString().orEmpty()
+        }
     }
 
     private fun formOf(params: Array<out Pair<String, String>>): FormBody {

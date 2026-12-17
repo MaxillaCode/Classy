@@ -16,11 +16,11 @@ data class ServerRow(
 object ServerRows {
 
     /** Loads the rows of [level]. [songs] gives "12 Songs" and [flow] the word for an Aurral Flow, both localized. */
-    fun load(level: ServerLevel, library: SubsonicLibrary, songs: (Int) -> String, flow: String): List<ServerRow> = when (level) {
+    fun load(level: ServerLevel, library: ServerLibrary, songs: (Int) -> String, flow: String): List<ServerRow> = when (level) {
         // The menus have fixed rows (the controller makes them)
-        ServerLevel.Root, ServerLevel.Favorites -> emptyList()
+        ServerLevel.Root, ServerLevel.Favorites, ServerLevel.Downloads -> emptyList()
         ServerLevel.Artists -> library.artists().map(::artist)
-        is ServerLevel.Artist -> library.artistAlbums(level.id).map { album(it, withArtist = false) }
+        is ServerLevel.Artist -> library.artistAlbums(level.id, level.name).map { album(it, withArtist = false) }
         ServerLevel.Albums -> library.albums().map { album(it) }
         ServerLevel.Newest -> library.newestAlbums().map { album(it) }
         is ServerLevel.Album -> library.albumSongs(level.id).let { list ->
@@ -32,6 +32,7 @@ object ServerRows {
             ServerRow(p.name, if (p.isFlow) "$flow • $count" else count, p.coverArt, opens = ServerLevel.Playlist(p.id, p.name))
         }
         is ServerLevel.Playlist -> library.playlistSongs(level.id).map(::song)
+        ServerLevel.Songs -> library.songs().map(::song)
         ServerLevel.FavoriteSongs -> library.favorites().songs.map(::song)
         ServerLevel.FavoriteAlbums -> library.favorites().albums.map { album(it) }
         ServerLevel.FavoriteArtists -> library.favorites().artists.map(::artist)
@@ -39,7 +40,7 @@ object ServerRows {
 
     /** True for the lists that are A to Z: a fast wheel turn jumps from letter to letter. */
     fun isAToZ(level: ServerLevel): Boolean =
-        level == ServerLevel.Artists || level == ServerLevel.Albums || level == ServerLevel.Playlists
+        level == ServerLevel.Artists || level == ServerLevel.Albums || level == ServerLevel.Playlists || level == ServerLevel.Songs
 
     private fun artist(a: ServerArtist) = ServerRow(a.name, opens = ServerLevel.Artist(a.id, a.name))
 

@@ -11,6 +11,7 @@ import com.themoon.y1.sync.webdav.serverHost
 import com.themoon.y1.sync.webdav.serverUri
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import javax.net.ssl.X509TrustManager
 
 /**
@@ -85,6 +86,21 @@ class SubsonicSyncProvider private constructor(context: Context) {
         server.isNotEmpty() -> server
         !usesApiKey -> "@$user"
         else -> serverHost(url) ?: url
+    }
+
+    /** Offline Mode: Aurral shows and plays only what is on the player, and nothing is asked from the server. */
+    var offline: Boolean
+        get() = prefs.getBoolean("offline", false)
+        set(v) { prefs.edit().putBoolean("offline", v).apply() }
+
+    /** The user stopped the downloads: they go on only when the user says so. */
+    var downloadsPaused: Boolean
+        get() = prefs.getBoolean("downloads_paused", false)
+        set(v) { prefs.edit().putBoolean("downloads_paused", v).apply() }
+
+    /** The same for each address and sign-in of one server: the name of its downloads on the card. */
+    fun serverKey(): String? = serverUri(url)?.let { u ->
+        md5Hex(serverHost(url).orEmpty().lowercase(Locale.ROOT) + u.path.orEmpty().trimEnd('/')).take(12)
     }
 
     /** Changes with the server, the sign-in and the trusted certificate. */

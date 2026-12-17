@@ -88,6 +88,10 @@ sealed interface ServerLevel {
     data object FavoriteSongs : ServerLevel
     data object FavoriteAlbums : ServerLevel
     data object FavoriteArtists : ServerLevel
+    /** The songs that are on the player (offline only). */
+    data object Songs : ServerLevel
+    /** What is downloaded, and the queue. */
+    data object Downloads : ServerLevel
 }
 
 /** The levels of WebDAV sync; each is a back-stack entry. */
