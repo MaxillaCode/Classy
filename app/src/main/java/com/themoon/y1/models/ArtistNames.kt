@@ -36,13 +36,26 @@ object ArtistNames {
      */
     private fun ignoringCase() = java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER)
 
+    /** A guest in an artist tag: "Teddy Swims feat. U2", "Teddy Swims (ft. U2)". Without the dot, only in lower case. */
+    private val GUEST = Regex("\\s+[(\\[]?\\s*(?:(?i:feat\\.|ft\\.|featuring)|feat|ft)\\s+\\S.*$")
+
+    /** [name] without its guests: "Teddy Swims" for "Teddy Swims feat. U2". */
+    fun main(name: String): String {
+        // Most names have no guest: the slow expression only for those that can have one
+        if (!name.contains("ft", ignoreCase = true) && !name.contains("feat", ignoreCase = true)) return name
+        return name.replace(GUEST, "").trim().ifEmpty { name }
+    }
+
+    /** The names of [raw] for the artist lists, without guests: a song with a guest is under its main artist. */
+    fun listed(raw: String?): List<String> = distinctIgnoringCase(split(raw).map(::main))
+
     /** The names of [raw] for a label: "Beau Black, Alex Cartana". */
     fun display(raw: String?): String = split(raw).joinToString(", ")
 
-    /** True if [target] is one of the names in [raw], or all of [raw] (ignoring case). */
+    /** True if [target] is one of the names in [raw], with or without its guests, or all of [raw] (ignoring case). */
     fun contains(raw: String?, target: String?): Boolean {
         val t = target?.trim()
         if (t.isNullOrEmpty() || raw == null) return false
-        return raw.trim().equals(t, ignoreCase = true) || split(raw).any { it.equals(t, ignoreCase = true) }
+        return raw.trim().equals(t, ignoreCase = true) || split(raw).any { it.equals(t, ignoreCase = true) || main(it).equals(t, ignoreCase = true) }
     }
 }

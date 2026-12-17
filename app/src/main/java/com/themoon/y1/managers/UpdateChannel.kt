@@ -25,8 +25,11 @@ object UpdateChannel {
     /** The release asset with the update metadata (written by the release workflow). */
     const val MANIFEST = "update.json"
 
+    /** The GitHub repository whose releases System Update offers. Its key is [UpdateSignature.RELEASE_CERT_SHA256]. */
+    const val REPOSITORY = "MaxillaCode/Classy"
+
     /** The releases that the Beta channel reads: the newest first, drafts are not in the list without a login. */
-    const val RELEASES_API_URL = "https://api.github.com/repos/ClassyPlayer/Classy/releases?per_page=10"
+    const val RELEASES_API_URL = "https://api.github.com/repos/$REPOSITORY/releases?per_page=10"
 
     /** AppPrefs keys ([Prefs.UPDATE_CHANNEL], [Prefs.UPDATE_CHANNEL_BUILDS]). */
     const val PREF = "update_channel"

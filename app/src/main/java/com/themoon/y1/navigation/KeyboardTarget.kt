@@ -24,6 +24,10 @@ sealed interface KeyboardTarget {
     data object WebDavUrl : KeyboardTarget
     data object WebDavUser : KeyboardTarget
     data class WebDavPassword(val username: String) : KeyboardTarget
+    data object SubsonicUrl : KeyboardTarget
+    data object SubsonicApiKey : KeyboardTarget
+    data object SubsonicUser : KeyboardTarget
+    data class SubsonicPassword(val username: String) : KeyboardTarget
     /** Rename Playlist: the new name of the playlist file [m3uFile]. */
     data class PlaylistName(val m3uFile: File) : KeyboardTarget
 }
@@ -54,6 +58,10 @@ object KeyboardTargets {
         KeyboardTarget.WebDavUrl -> localize("WebDAV URL")
         KeyboardTarget.WebDavUser -> localize("Username")
         is KeyboardTarget.WebDavPassword -> localize("Password") + ": " + target.username
+        KeyboardTarget.SubsonicUrl -> localize("Server URL")
+        KeyboardTarget.SubsonicApiKey -> localize("API Key")
+        KeyboardTarget.SubsonicUser -> localize("Username")
+        is KeyboardTarget.SubsonicPassword -> localize("Password") + ": " + target.username
         is KeyboardTarget.PlaylistName -> localize("Rename Playlist")
     }
 
@@ -72,6 +80,10 @@ object KeyboardTargets {
         KeyboardTarget.WebDavUrl -> "https://..."
         KeyboardTarget.WebDavUser -> localize("Username")
         is KeyboardTarget.WebDavPassword -> localize("Password")
+        KeyboardTarget.SubsonicUrl -> "https://..."
+        KeyboardTarget.SubsonicApiKey -> localize("API Key")
+        KeyboardTarget.SubsonicUser -> localize("Username")
+        is KeyboardTarget.SubsonicPassword -> localize("Password")
         is KeyboardTarget.PlaylistName -> localize("Enter playlist name...")
     }
 
@@ -79,10 +91,12 @@ object KeyboardTargets {
     fun actionLabel(target: KeyboardTarget, localize: (String) -> String): String = when (target) {
         is KeyboardTarget.WifiPassword -> localize("Connect")
         KeyboardTarget.PodcastSearch, KeyboardTarget.LibrarySearch -> localize("Search")
-        KeyboardTarget.LastFmUsername, KeyboardTarget.JellyfinUsername, KeyboardTarget.WebDavUser -> localize("Next")
+        KeyboardTarget.LastFmUsername, KeyboardTarget.JellyfinUsername, KeyboardTarget.WebDavUser,
+        KeyboardTarget.SubsonicUser -> localize("Next")
         is KeyboardTarget.LastFmPassword, is KeyboardTarget.JellyfinPassword, KeyboardTarget.JellyfinToken,
-        is KeyboardTarget.WebDavPassword -> localize("Login")
-        KeyboardTarget.JellyfinServerUrl, KeyboardTarget.WebDavUrl, is KeyboardTarget.PlaylistName -> localize("Save")
+        is KeyboardTarget.WebDavPassword, is KeyboardTarget.SubsonicPassword -> localize("Login")
+        KeyboardTarget.JellyfinServerUrl, KeyboardTarget.WebDavUrl, KeyboardTarget.SubsonicUrl, KeyboardTarget.SubsonicApiKey,
+        is KeyboardTarget.PlaylistName -> localize("Save")
     }
 
     /** What the submit key does with [text]. Passwords are not trimmed. */
@@ -95,9 +109,11 @@ object KeyboardTargets {
             required(text.trim(), "Please enter a username.") { KeyboardSubmit.Accepted(it, KeyboardTarget.LastFmPassword(it)) }
         KeyboardTarget.JellyfinUsername ->
             required(text.trim(), "Please enter a username.") { KeyboardSubmit.Accepted(it, KeyboardTarget.JellyfinPassword(it)) }
-        is KeyboardTarget.LastFmPassword, is KeyboardTarget.JellyfinPassword, is KeyboardTarget.WebDavPassword ->
+        is KeyboardTarget.LastFmPassword, is KeyboardTarget.JellyfinPassword, is KeyboardTarget.WebDavPassword,
+        is KeyboardTarget.SubsonicPassword ->
             required(text, "Please enter a password.") { KeyboardSubmit.Accepted(it) }
-        KeyboardTarget.WebDavUrl -> text.trim().let {
+        KeyboardTarget.SubsonicApiKey -> required(text.trim(), "Please enter the API key.") { KeyboardSubmit.Accepted(it) }
+        KeyboardTarget.WebDavUrl, KeyboardTarget.SubsonicUrl -> text.trim().let {
             when {
                 !it.startsWith("https://") && !it.startsWith("http://") -> KeyboardSubmit.Rejected("URL must start with http:// or https://")
                 serverUri(it) == null -> KeyboardSubmit.Rejected("Not a valid URL") // no host, or a character a URL cannot have
@@ -106,6 +122,8 @@ object KeyboardTargets {
         }
         KeyboardTarget.WebDavUser ->
             required(text.trim(), "Please enter a username.") { KeyboardSubmit.Accepted(it, KeyboardTarget.WebDavPassword(it)) }
+        KeyboardTarget.SubsonicUser ->
+            required(text.trim(), "Please enter a username.") { KeyboardSubmit.Accepted(it, KeyboardTarget.SubsonicPassword(it)) }
         // The names of the other playlists are checked when the playlist is renamed (PlaylistController.renamePlaylist)
         is KeyboardTarget.PlaylistName -> text.trim().let { name ->
             PlaylistNames.problem(name)?.let { KeyboardSubmit.Rejected(it) } ?: KeyboardSubmit.Accepted(name)

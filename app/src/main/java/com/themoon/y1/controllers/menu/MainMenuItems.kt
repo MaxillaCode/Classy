@@ -7,6 +7,7 @@ object MainMenuItems : MenuItems(
     listOf(
         MenuItem("btn_now", "Now Playing", "OPEN_PLAYER"),
         MenuItem("btn_music", "Music", "OPEN_BROWSER"),
+        MenuItem("btn_server", "Aurral", "OPEN_SERVER"),
         MenuItem("btn_videos", "Videos", "OPEN_VIDEOS"),
         MenuItem("btn_photos", "Photos", "OPEN_PHOTOS"),
         MenuItem("btn_musicquiz", "Music Quiz", "OPEN_MUSIC_QUIZ"),

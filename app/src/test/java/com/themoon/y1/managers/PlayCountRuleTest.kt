@@ -134,6 +134,7 @@ class PlayCountRuleTest {
     fun audiobooksAndPodcastsAreNotMusic() {
         assertTrue(PlayCountRule.isMusicPath("/storage/sdcard1/Music/A/a.mp3"))
         assertFalse(PlayCountRule.isMusicPath("/storage/sdcard1/Audiobooks/B/1.m4b"))
+        assertFalse(PlayCountRule.isMusicPath("/SUBSONIC_STREAM/abc"))
         assertFalse(PlayCountRule.isMusicPath("/storage/emulated/0/Podcasts/C/ep.mp3"))
         assertFalse(PlayCountRule.isMusicPath("/PODCAST_STREAM/C/ep.mp3"))
     }

@@ -2,7 +2,6 @@ package com.themoon.y1.controllers.player
 
 import com.themoon.y1.controllers.player.PlayerController.Companion.LYRICS_STATE
 import com.themoon.y1.controllers.player.PlayerController.Companion.PROGRESS_STATE
-import com.themoon.y1.controllers.player.PlayerController.Companion.RATING_STATE
 import com.themoon.y1.controllers.player.PlayerController.Companion.REPEAT_STATE
 import com.themoon.y1.controllers.player.PlayerController.Companion.SEEK_STATE
 import com.themoon.y1.controllers.player.PlayerController.Companion.SHUFFLE_STATE
@@ -22,13 +21,13 @@ class PlayerBottomStateTest {
     }
 
     @Test
-    fun cycleWithoutLyricsHasTheOrderOfTheIpod() {
-        assertEquals(listOf(SEEK_STATE, RATING_STATE, SHUFFLE_STATE, REPEAT_STATE, PROGRESS_STATE), cycle(hasLyrics = false))
+    fun cycleWithoutLyricsHasNoRating() {
+        assertEquals(listOf(SEEK_STATE, SHUFFLE_STATE, REPEAT_STATE, PROGRESS_STATE), cycle(hasLyrics = false))
     }
 
     @Test
     fun cycleWithLyricsShowsLyricsAfterProgress() {
-        assertEquals(listOf(LYRICS_STATE, SEEK_STATE, RATING_STATE, SHUFFLE_STATE, REPEAT_STATE, PROGRESS_STATE), cycle(hasLyrics = true))
+        assertEquals(listOf(LYRICS_STATE, SEEK_STATE, SHUFFLE_STATE, REPEAT_STATE, PROGRESS_STATE), cycle(hasLyrics = true))
     }
 
     @Test
@@ -38,6 +37,6 @@ class PlayerBottomStateTest {
 
     @Test
     fun anAudiobookHasNoShuffleState() {
-        assertEquals(listOf(SEEK_STATE, RATING_STATE, REPEAT_STATE, PROGRESS_STATE), cycle(hasLyrics = false, canShuffle = false))
+        assertEquals(listOf(SEEK_STATE, REPEAT_STATE, PROGRESS_STATE), cycle(hasLyrics = false, canShuffle = false))
     }
 }

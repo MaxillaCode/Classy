@@ -52,6 +52,7 @@ class MediaLibraryManager private constructor() {
         return name.endsWith(".mp3") || name.endsWith(".flac") || name.endsWith(".m4a") ||
                 name.endsWith(".alac") || name.endsWith(".ogg") || name.endsWith(".opus") ||
                 name.endsWith(".wav") || name.endsWith(".aac") || name.endsWith(".m4b") ||
+                name.endsWith(".ac3") || name.endsWith(".eac3") || name.endsWith(".ec3") ||
                 Aiff.isAiffName(name)
     }
 
