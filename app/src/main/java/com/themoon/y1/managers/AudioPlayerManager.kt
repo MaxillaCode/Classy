@@ -45,6 +45,11 @@ import com.themoon.y1.io.SafeFiles
 import com.themoon.y1.podcasts.PodcastCover
 import com.themoon.y1.podcasts.PodcastHttp
 import com.themoon.y1.podcasts.PodcastStreamError
+import com.themoon.y1.sync.subsonic.ServerDownloads
+import com.themoon.y1.sync.subsonic.ServerStreamError
+import com.themoon.y1.sync.subsonic.ServerStreamResolver
+import com.themoon.y1.sync.subsonic.ServerStreams
+import com.themoon.y1.sync.subsonic.SubsonicArt
 import com.themoon.y1.views.Notice
 import com.themoon.y1.models.AlbumPlaces
 import java.io.ByteArrayOutputStream
@@ -180,6 +185,7 @@ class AudioPlayerManager private constructor() {
                         MainActivity.instance?.consecutiveErrorCount = 0
                         if (playWhenReady) {
                             startPeriodicPositionSaver()
+                            MainActivity.instance?.currentPlaylist?.getOrNull(MainActivity.instance?.currentIndex ?: -1)?.let(::noteWhenItPlays)
                         } else {
                             stopPeriodicPositionSaver()
                         }
@@ -224,10 +230,33 @@ class AudioPlayerManager private constructor() {
                     isPlayingActive = false
                     val currentPath = MainActivity.instance?.let { it.currentPlaylist.getOrNull(it.currentIndex)?.absolutePath }
                     android.util.Log.e("AudioPlayerManager", "ExoPlayer playback error on $currentPath: ${error.message}", error)
+                    failedTrack(error)?.let { Unplayable.onError(it, error) }
                     if (currentPath?.startsWith("/PODCAST_STREAM") == true) {
                         handleStreamError(PodcastStreamError.reason(error))
+                    } else if (ServerStreams.isStream(currentPath)) {
+                        val reason = ServerStreamError.stopReason(error) { key -> MainActivity.instance?.t(key) ?: key }
+                        if (reason != null) stopServerStream(reason) else handleTrackError("Cannot play this file.")
                     } else {
                         handleTrackError("Cannot play this file.")
+                    }
+                }
+
+                /** A song with no decoder gives no error: ExoPlayer would play it to its end in silence. */
+                override fun onTracksChanged(
+                    trackGroups: com.google.android.exoplayer2.source.TrackGroupArray,
+                    trackSelections: com.google.android.exoplayer2.trackselection.TrackSelectionArray
+                ) {
+                    if (trackGroups.length == 0 || (0 until trackSelections.length).any { trackSelections[it] != null }) return
+                    val main = MainActivity.instance ?: return
+                    val file = main.currentPlaylist.getOrNull(main.currentIndex) ?: return
+                    val codec = trackGroups[0].getFormat(0).sampleMimeType
+                    android.util.Log.w("AudioPlayerManager", "No decoder for $codec")
+                    // After this callback: the skip changes the player
+                    positionSaveHandler.post {
+                        if (main.currentPlaylist.getOrNull(main.currentIndex) != file) return@post
+                        Unplayable.onNoDecoder(file)
+                        // A queue with only such songs would go round for ever: no song gives an error that counts
+                        if (main.currentPlaylist.all(Unplayable::isMarked)) stopAfterErrors(main) else handleTrackError("Cannot play this file.")
                     }
                 }
 
@@ -443,6 +472,31 @@ class AudioPlayerManager private constructor() {
         savePlaybackState(sync = true)
     }
 
+    private val playsHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * The track of [error], or null when that cannot be told: in a gapless queue the decoder already works on the next
+     * track while the one before it still plays.
+     */
+    private fun failedTrack(error: ExoPlaybackException): File? {
+        val main = MainActivity.instance ?: return null
+        if (!isGaplessQueueActive) return main.currentPlaylist.getOrNull(main.currentIndex)
+        val uid = error.mediaPeriodId?.periodUid ?: return null
+        val timeline = exoPlayer?.currentTimeline ?: return null
+        val period = timeline.getIndexOfPeriod(uid)
+        if (period == C.INDEX_UNSET) return null
+        return main.currentPlaylist.getOrNull(timeline.getPeriod(period, com.google.android.exoplayer2.Timeline.Period()).windowIndex)
+    }
+
+    /** [track] counts as a song that plays when it still does so after some seconds. */
+    private fun noteWhenItPlays(track: File) {
+        playsHandler.removeCallbacksAndMessages(null)
+        playsHandler.postDelayed({
+            val isHeard = exoPlayer?.audioFormat != null // null: no decoder, so the song plays in silence
+            if (isHeard && isPlaying() && currentlyPlayingFilePath == track.absolutePath && getCurrentPosition() > 2000) Unplayable.onPlayed(track)
+        }, 5000)
+    }
+
     /**
      * The player cannot play the current track: skip to the next track ([afterTrackError]). The last track of the
      * queue stops at the queue end as a track end does, except with Repeat All. After one error for each track of the
@@ -497,6 +551,21 @@ class AudioPlayerManager private constructor() {
         }
     }
 
+    /**
+     * The server does not answer: pause at this song and say why. The next songs of the server would fail too. Play
+     * loads the song again at its place (the player is idle, see [playOrPauseMusic]).
+     */
+    private fun stopServerStream(reason: String) {
+        val main = MainActivity.instance ?: return
+        main.runOnUiThread {
+            exoPlayer?.playWhenReady = false
+            stopPeriodicPositionSaver()
+            main.isPausedByHand = true
+            Notice.error(main, reason)
+            main.updatePlayerUI()
+        }
+    }
+
     /** The episode and the channel of the stream, in place of the error text of [handleStreamError]. */
     private fun restoreStreamInfo() {
         val main = MainActivity.instance ?: return
@@ -514,11 +583,11 @@ class AudioPlayerManager private constructor() {
         val main = MainActivity.instance ?: return
         initPlayer(main)
 
-        val newList = ArrayList(list)
-        if (newList.isEmpty()) return
-
-        var targetIndex = index
-        if (targetIndex < 0 || targetIndex >= newList.size) targetIndex = 0
+        if (list.isEmpty()) return
+        val chosen = if (index in list.indices) index else 0
+        // Without the songs that this player cannot play, but with the one that the user chose
+        val (playable, targetIndex) = UnplayableSongs.playable(list, chosen, Unplayable::isMarked)
+        val newList = ArrayList(playable)
         val targetSong = newList[targetIndex]
 
         main.originalPlaylist.clear()
@@ -723,7 +792,8 @@ class AudioPlayerManager private constructor() {
         return lower.endsWith(".mp3") || lower.endsWith(".flac") || lower.endsWith(".wav") ||
                 lower.endsWith(".ogg") || lower.endsWith(".m4a") || lower.endsWith(".aac") ||
                 lower.endsWith(".ape") || lower.endsWith(".wma") || lower.endsWith(".opus") ||
-                lower.endsWith(".m4b") || Aiff.isAiffName(lower)
+                lower.endsWith(".m4b") || lower.endsWith(".ac3") || lower.endsWith(".eac3") ||
+                lower.endsWith(".ec3") || Aiff.isAiffName(lower)
     }
 
     fun playOrPauseMusic() {
@@ -905,7 +975,8 @@ class AudioPlayerManager private constructor() {
         currentSpeed = speedFor(track.absolutePath)
         main.lastAlbumArtBytes = null
 
-        if (!track.exists() || track.length() < 1024) {
+        val serverSong = ServerStreams.songAt(track.absolutePath)
+        if (serverSong == null && (!track.exists() || track.length() < 1024)) {
             val size = if (track.exists()) track.length() else -1L
             android.util.Log.e("AudioPlayerManager", "Track is missing or corrupt (<1024 bytes, size=$size): ${track.absolutePath}")
             main.tvPlayerTitle.text = "Corrupted File"
@@ -1016,7 +1087,7 @@ class AudioPlayerManager private constructor() {
                 a = main.prefs.getString("meta_artist_" + track.absolutePath, a)
             }
 
-            if (a.isNullOrBlank() || a.equals("Unknown Artist", ignoreCase = true) || a.equals("Unknown Author", ignoreCase = true)) {
+            if (serverSong == null && (a.isNullOrBlank() || a.equals("Unknown Artist", ignoreCase = true) || a.equals("Unknown Author", ignoreCase = true))) {
                 try {
                     val parentName = track.parentFile?.parentFile?.name
                     val folderName = track.parentFile?.name
@@ -1127,6 +1198,9 @@ class AudioPlayerManager private constructor() {
                 }
                 applyMasterVolume()
             }
+
+            // A song of the server: Wi-Fi stays on with the screen off
+            exoPlayer?.setWakeMode(if (serverSong != null) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
 
             main.tvPlayerTrackCount.text = "${index + 1} of ${main.currentPlaylist.size}"
             if (!isRestoringPlaybackState) {
@@ -1340,6 +1414,12 @@ class AudioPlayerManager private constructor() {
             readPodcastCover(art, File(StoragePaths.getPodcastChannelDir(show), PodcastCover.FILE_NAME))
             return
         }
+        ServerStreams.songAt(track.absolutePath)?.let { song ->
+            val data = SubsonicArt.read(main, song.coverArt, SubsonicArt.PLAYER_PX) ?: return
+            art.bytes = data
+            art.embedded = ArtDecode.decodeToFit(data, SubsonicArt.PLAYER_PX)
+            return
+        }
         art.bytes = try { readEmbeddedArt(track) } catch (ignored: Throwable) { null }
         val bytes = art.bytes
         if (bytes != null && bytes.isNotEmpty()) {
@@ -1352,6 +1432,12 @@ class AudioPlayerManager private constructor() {
             try {
                 art.embedded = ArtDecode.decode(bytes, 2)
             } catch (ignored: Throwable) {}
+            if (art.embedded != null) return
+        }
+        // A download from the server with no cover in the file: the one that was kept with it
+        ServerDownloads.getInstance(main).coverOf(track)?.let { data ->
+            art.bytes = data
+            art.embedded = ArtDecode.decodeToFit(data, SubsonicArt.PLAYER_PX)
             if (art.embedded != null) return
         }
 
@@ -1500,13 +1586,14 @@ class AudioPlayerManager private constructor() {
     }
 
     /**
-     * A podcast stream that should play but waits for data (connecting, or the network is slower than the audio):
+     * A podcast or server stream that should play but waits for data (connecting, or the network is slower than the audio):
      * Now Playing shows the spinner over the art. Main thread only.
      */
     fun isStreamLoading(): Boolean {
         val player = exoPlayer ?: return false
         if (!player.playWhenReady || player.playbackState != Player.STATE_BUFFERING) return false
-        return MainActivity.instance?.currentPlaylist?.singleOrNull()?.absolutePath?.startsWith("/PODCAST_STREAM") == true
+        return ServerStreams.isStream(currentlyPlayingFilePath) ||
+            MainActivity.instance?.currentPlaylist?.singleOrNull()?.absolutePath?.startsWith("/PODCAST_STREAM") == true
     }
 
     fun isPlaying(): Boolean {
@@ -2296,12 +2383,13 @@ class AudioPlayerManager private constructor() {
 
     /** [existing]: the queue files that are known to exist (no look-up on the card for them); null = look up each one. */
     fun restoreLastPlaybackState(main: MainActivity, existing: Set<String>? = null): Boolean {
-        val exists = { f: File -> existing?.contains(f.path) ?: f.exists() }
+        // A server song is there while the app runs (a USB storage share loads the queue again)
+        val exists = { f: File -> ServerStreams.songAt(f.path) != null || existing?.contains(f.path) ?: f.exists() }
         if (!main.prefs.getBoolean("has_saved_playback_state", false)) return false
         val savedPath = main.prefs.getString("last_played_song_path", null) ?: return false
         val targetFile = File(savedPath)
 
-        if (!targetFile.exists()) {
+        if (!targetFile.exists() && ServerStreams.songAt(savedPath) == null) {
             if (ExternalSdMountMonitor.hasSecondarySlot() && !ExternalSdMountMonitor.isSecondaryReady() &&
                 (savedPath.contains("sdcard1") || savedPath.contains("external_sd") || savedPath.contains("MicroSD"))
             ) {
@@ -2456,7 +2544,7 @@ class AudioPlayerManager private constructor() {
         }
 
         /**
-         * An ExoPlayer for local audio files: the app's audio renderers with [effects] ([audioRenderersFactory]), the
+         * An ExoPlayer for local audio files and the songs of the Subsonic server ([ServerStreams]): the app's audio renderers with [effects] ([audioRenderersFactory]), the
          * buffer in one block ([audioLoadControl]) and the extractors of [audioExtractorsFactory]. The main player and
          * the Music Quiz clip player use it. Each player needs its own [effects] instances.
          */
@@ -2464,7 +2552,7 @@ class AudioPlayerManager private constructor() {
             val app = context.applicationContext
             return SimpleExoPlayer.Builder(app, audioRenderersFactory(app, effects))
                 .setLoadControl(audioLoadControl())
-                .setMediaSourceFactory(DefaultMediaSourceFactory(app, audioExtractorsFactory()))
+                .setMediaSourceFactory(DefaultMediaSourceFactory(ServerStreamResolver.dataSourceFactory(app), audioExtractorsFactory()))
                 .build()
         }
 

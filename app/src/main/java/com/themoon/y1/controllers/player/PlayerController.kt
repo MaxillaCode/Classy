@@ -184,7 +184,8 @@ class PlayerController(
     }
 
     init {
-        tvPlayerTitle.isSelected = true
+        // Selected: a long text scrolls
+        for (v in listOf(tvPlayerTitle, tvPlayerArtist, tvPlayerAlbum)) v.isSelected = true
         val density = activity.resources.displayMetrics.density
         frameAlbumArt?.setCameraDistance(density * 3500f)
         frameAlbumReflection?.let {
@@ -920,15 +921,14 @@ class PlayerController(
         const val VOLUME_STATE = -1
 
         /**
-         * Centre press order: Progress -> Lyrics (only if the track has lyrics) -> Scrub -> Rating -> Shuffle ->
-         * Repeat. After Lyrics, the order of the iPod classic; Repeat is not on the iPod screen. An audiobook
+         * Centre press order: Progress -> Lyrics (only if the track has lyrics) -> Scrub -> Shuffle ->
+         * Repeat. Rating is not in it. An audiobook
          * ([canShuffle] false) has no Shuffle state.
          */
         fun nextBottomState(current: Int, hasLyrics: Boolean, canShuffle: Boolean = true): Int = when (current) {
             PROGRESS_STATE -> if (hasLyrics) LYRICS_STATE else SEEK_STATE
             LYRICS_STATE -> SEEK_STATE
-            SEEK_STATE -> RATING_STATE
-            RATING_STATE -> if (canShuffle) SHUFFLE_STATE else REPEAT_STATE
+            SEEK_STATE, RATING_STATE -> if (canShuffle) SHUFFLE_STATE else REPEAT_STATE
             SHUFFLE_STATE -> REPEAT_STATE
             else -> PROGRESS_STATE
         }

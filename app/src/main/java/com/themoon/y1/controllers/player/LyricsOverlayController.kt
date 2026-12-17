@@ -22,6 +22,9 @@ import com.themoon.y1.ThemeManager
 import com.themoon.y1.managers.AudioPlayerManager
 import com.themoon.y1.managers.Id3
 import com.themoon.y1.managers.M4bChapterParser
+import com.themoon.y1.sync.subsonic.ServerLyrics
+import com.themoon.y1.sync.subsonic.ServerStreams
+import com.themoon.y1.sync.subsonic.SubsonicSyncProvider
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileInputStream
@@ -35,6 +38,9 @@ import com.themoon.y1.views.ClassyTextView
 
 /** Line ends of a lyrics file: CRLF, LF and CR only (as readLine). */
 private val LINE_END = Regex("\r\n|\r|\n")
+
+/** A tag line of an .lrc file: "[ar:Name]". */
+private val LRC_TAG = Regex("\\uFEFF?\\s*\\[[A-Za-z#]+:.*]\\s*")
 
 /**
  * Controller and parser for synchronized LRC, embedded USLT ID3, and M4B chapter lyrics.
@@ -114,6 +120,13 @@ class LyricsOverlayController(
     val isSynced: Boolean
         get() = currentLyrics.isNotEmpty()
 
+    /** The map holds the chapters of an M4B book: a list to look at, not lines that are sung. */
+    private var hasChapters = false
+
+    /** Synced lyrics show only the line of now. Plain lyrics and chapters show all lines, to scroll. */
+    private val isOneLine: Boolean
+        get() = isSynced && !hasChapters
+
     init {
         lyricScrollView.addView(
             tvLyrics,
@@ -150,6 +163,7 @@ class LyricsOverlayController(
         manualScrollY = -1f
         scrollPos = -1f
         lyricScrollView.removeCallbacks(followPlayback)
+        setOneLineLook(isOneLine)
         if (isSynced) {
             buildSyncedText()
         } else {
@@ -158,6 +172,13 @@ class LyricsOverlayController(
             applyPlainText()
         }
         scheduleFrame()
+    }
+
+    /** One line: large and in the middle of the view. All lines: from the top. */
+    private fun setOneLineLook(oneLine: Boolean) {
+        lyricScrollView.isFillViewport = oneLine
+        tvLyrics.gravity = Gravity.CENTER_HORIZONTAL or if (oneLine) Gravity.CENTER_VERTICAL else Gravity.TOP
+        tvLyrics.textSize = if (oneLine) ONE_LINE_SIZE_SP else TEXT_SIZE_SP
     }
 
     private fun scriptMode(): Int = LyricsScript.normalize(
@@ -270,7 +291,7 @@ class LyricsOverlayController(
         if (isSynced) {
             val from = if (manualLyricIndex != -1) manualLyricIndex else lastLyricIndex
             manualLyricIndex = Math.max(0, Math.min(lyricTimestamps.size - 1, from + lines))
-            manualScrollY = clampScroll(lineY(manualLyricIndex) - lyricScrollView.height / 3f)
+            manualScrollY = if (isOneLine) 0f else clampScroll(lineY(manualLyricIndex) - lyricScrollView.height / 3f)
             lyricScrollView.removeCallbacks(followPlayback)
             lyricScrollView.postDelayed(followPlayback, 3000)
         } else {
@@ -285,6 +306,7 @@ class LyricsOverlayController(
     /** The lyrics of one track, read on the lyrics thread: synced lines by time (LRC, M4B chapters), or plain text. */
     private class LyricsData {
         val synced = TreeMap<Int, String>()
+        var isChapters = false
         var timestamps: List<Int> = emptyList()
         var plain: String? = null
         // From <track>.romanised.lrc
@@ -318,6 +340,7 @@ class LyricsOverlayController(
             mainHandler.post {
                 if (seq != loadSeq) return@post
                 currentLyrics.putAll(data.synced)
+                hasChapters = data.isChapters
                 lyricTimestamps = ArrayList(data.timestamps)
                 plainLyrics = data.plain
                 romanisedLyrics.putAll(data.romanised)
@@ -343,6 +366,11 @@ class LyricsOverlayController(
     /** Lyrics thread: the lyrics of [audioFile] (M4B chapters, a .lrc file, or the embedded tag). */
     private fun readLyrics(audioFile: File?): LyricsData {
         val data = LyricsData()
+        // A song of the server has no file here: the server gives its lyrics
+        ServerStreams.songAt(audioFile?.path)?.let { song ->
+            readText(ServerLyrics.read(SubsonicSyncProvider.getInstance(context).client(), song.id), data)
+            return data
+        }
         if (audioFile == null || !audioFile.exists()) return data
         val path = audioFile.absolutePath
 
@@ -351,6 +379,7 @@ class LyricsOverlayController(
             val chResult = M4bChapterParser.extractChapters(audioFile)
             if (chResult.chaptersMap.isNotEmpty()) {
                 data.synced.putAll(chResult.chaptersMap)
+                data.isChapters = true
                 data.timestamps = ArrayList(chResult.timestamps)
                 return data
             }
@@ -382,8 +411,13 @@ class LyricsOverlayController(
                         }
                     }
                     br.close()
-                    data.timestamps = ArrayList(data.synced.keys)
-                    return data
+                    if (data.synced.isNotEmpty()) {
+                        data.timestamps = ArrayList(data.synced.keys)
+                        return data
+                    }
+                    // No times: the lines are plain lyrics, without the tags of the file ("[ar:Name]")
+                    readText(lrcFile.readLines().filterNot { LRC_TAG.matches(it) }.joinToString("\n"), data)
+                    if (data.plain != null) return data
                 } catch (ignored: Exception) {}
             }
         }
@@ -405,10 +439,15 @@ class LyricsOverlayController(
             plain = Id3.lyrics(audioFile)
         }
 
-        // A tag with no visible text (an empty ID3 USLT frame has only a NUL) is no lyrics: no blank lyrics view
-        plain = LyricsText.plain(plain)
+        readText(plain, data)
+        return data
+    }
 
-        // 4. Test if plain lyrics string contains embedded LRC timestamps
+    /** Lyrics thread: puts the lyrics [text] in [data], as synced lines when it has LRC timestamps, else as plain text. */
+    private fun readText(text: String?, data: LyricsData) {
+        // A tag with no visible text (an empty ID3 USLT frame has only a NUL) is no lyrics: no blank lyrics view
+        val plain = LyricsText.plain(text)
+
         if (!plain.isNullOrEmpty()) {
             val pattern = Pattern.compile("\\[(\\d{2}):(\\d{2})\\.(\\d{2,3})\\](.*)")
             var isSyncedLrc = false
@@ -424,21 +463,20 @@ class LyricsOverlayController(
                     var ms = msStr.toInt()
                     if (msStr.length == 2) ms *= 10
                     val totalMs = (min * 60 * 1000) + (sec * 1000) + ms
-                    val text = m.group(4)?.trim() ?: ""
-                    if (LyricsText.isVisible(text)) {
-                        data.synced[totalMs] = text
+                    val words = m.group(4)?.trim() ?: ""
+                    if (LyricsText.isVisible(words)) {
+                        data.synced[totalMs] = words
                     }
                 }
             }
 
             if (isSyncedLrc) {
                 data.timestamps = ArrayList(data.synced.keys)
-                return data
+                return
             }
 
             data.plain = plain
         }
-        return data
     }
 
     fun updateProgress(currentPos: Int, duration: Int, playing: Boolean) {
@@ -453,6 +491,15 @@ class LyricsOverlayController(
     /** All synced lines in one text, so the view can glide between them. */
     private fun buildSyncedText() {
         lyricTimestamps = ArrayList(currentLyrics.keys)
+        if (isOneLine) {
+            lineStarts = IntArray(lyricTimestamps.size)
+            tvLyrics.setTextColor(plainColor)
+            tvLyrics.setPadding(SIDE_PADDING, edgePadding, SIDE_PADDING, edgePadding)
+            tvLyrics.text = ""
+            activeSpan = null
+            lastLyricIndex = -1
+            return
+        }
         val sb = SpannableStringBuilder()
         lineStarts = IntArray(lyricTimestamps.size)
         lineEnds = IntArray(lyricTimestamps.size)
@@ -497,6 +544,15 @@ class LyricsOverlayController(
         val live = progressPlaying && now - progressTime < 1500
         val pos = if (live) progressPos + ((now - progressTime) * AudioPlayerManager.getInstance().getCurrentSpeed()).toInt() else progressPos
 
+        if (isOneLine) {
+            showOneLine(if (manualLyricIndex >= 0) manualLyricIndex else lineIndexAt(pos))
+            // The next line comes to within a tenth of a second: no need to look at each frame
+            if (live && !frameScheduled) {
+                frameScheduled = true
+                lyricScrollView.postDelayed(frameTask, ONE_LINE_CHECK_MS)
+            }
+            return
+        }
         if (isSynced) setActiveLine(lineIndexAt(pos))
         val target = clampScroll(
             when {
@@ -533,6 +589,23 @@ class LyricsOverlayController(
         if (progressDuration <= 0) return 0f
         val ratio = (pos.toFloat() / progressDuration - 0.15f) / 0.70f
         return maxScroll() * Math.max(0f, Math.min(1f, ratio))
+    }
+
+    /** Shows line [index] alone; nothing before the first line. */
+    private fun showOneLine(index: Int) {
+        if (index == lastLyricIndex) return
+        lastLyricIndex = index
+        scrollPos = 0f
+        lyricScrollView.scrollTo(0, 0)
+        val time = lyricTimestamps.getOrNull(index)
+        if (time == null) {
+            tvLyrics.text = ""
+            return
+        }
+        val (text, romanisedStart) = LyricsScript.line(currentLyrics[time] ?: "", romanisedLyrics[time], scriptMode())
+        val line = SpannableStringBuilder(text)
+        if (romanisedStart >= 0) line.setSpan(RelativeSizeSpan(ROMANISED_SIZE), romanisedStart, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        tvLyrics.text = line
     }
 
     private fun setActiveLine(index: Int) {
@@ -575,6 +648,10 @@ class LyricsOverlayController(
 
         /** Full-width lyrics: about the size of the iPod list text, so a line reads from arm's length. */
         const val TEXT_SIZE_SP = 22f
+
+        /** Synced lyrics: one line has the screen for itself. */
+        const val ONE_LINE_SIZE_SP = 30f
+        const val ONE_LINE_CHECK_MS = 100L
         const val SIDE_PADDING = 24
         /** Text size of a romanised line under its original line (setting Original + Romanized). */
         const val ROMANISED_SIZE = 0.8f

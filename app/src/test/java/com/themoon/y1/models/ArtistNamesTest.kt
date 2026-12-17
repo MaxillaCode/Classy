@@ -77,4 +77,17 @@ class ArtistNamesTest {
         assertTrue(ArtistNames.contains("ΑΣ", "Ας"))
         assertEquals(listOf("Queen", "Abba"), ArtistNames.distinctIgnoringCase(listOf("Queen", "queen", "Abba", "ABBA")))
     }
+
+    @Test
+    fun aGuest_isNotAnArtistOfItsOwnInTheLists() {
+        for (tag in listOf("Teddy Swims feat. U2", "Teddy Swims (feat. U2)", "Teddy Swims Ft. U2", "Teddy Swims ft U2", "Teddy Swims [featuring U2 & Cher]")) {
+            assertEquals(tag, listOf("Teddy Swims"), ArtistNames.listed(tag))
+            assertTrue(tag, ArtistNames.contains(tag, "teddy swims"))
+            assertEquals(tag, ArtistNames.display(tag))
+        }
+        assertEquals(listOf("Little Feat"), ArtistNames.listed("Little Feat"))
+        assertEquals(listOf("Little Feat & Friends"), ArtistNames.listed("Little Feat & Friends"))
+        assertEquals(listOf("The Soft Pack"), ArtistNames.listed("The Soft Pack"))
+        assertEquals(listOf("A", "B"), ArtistNames.listed("A feat. C;B;a"))
+    }
 }

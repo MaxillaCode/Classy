@@ -79,11 +79,12 @@ class PlayCountRule {
         fun thresholdMs(durationMs: Long): Long =
             if (durationMs > 0) minOf(durationMs / 2, MAX_THRESHOLD_MS) else MAX_THRESHOLD_MS
 
-        /** Audiobooks, podcasts and sound effects are not in the music history. */
+        /** Audiobooks, podcasts, sound effects and songs of the server (no file to list) are not in the music history. */
         fun isMusicPath(path: String): Boolean {
             val lower = path.lowercase(Locale.ROOT)
             return !lower.contains("/audiobooks/") && !lower.contains("/podcasts/") &&
-                !lower.contains("/sound_effects/") && !lower.startsWith("/podcast_stream")
+                !lower.contains("/sound_effects/") && !lower.startsWith("/podcast_stream") &&
+                !lower.startsWith("/subsonic_stream")
         }
     }
 }

@@ -45,6 +45,10 @@ class WifiKeyboardController(
     private val onSubmitWebDavUrl: (url: String) -> Unit,
     private val onSubmitWebDavUser: (user: String) -> Unit,
     private val onSubmitWebDavPassword: (password: String) -> Unit,
+    private val onSubmitSubsonicUrl: (url: String) -> Unit,
+    private val onSubmitSubsonicApiKey: (key: String) -> Unit,
+    private val onSubmitSubsonicUser: (user: String) -> Unit,
+    private val onSubmitSubsonicPassword: (password: String) -> Unit,
     /** Rename Playlist: the keyboard stays open when the name cannot be used (the callback tells why). */
     private val onSubmitPlaylistName: (m3uFile: File, name: String) -> Unit,
     private val onConnectWifi: (ssid: String, password: String, isOpen: Boolean) -> Unit,
@@ -185,6 +189,10 @@ class WifiKeyboardController(
                     KeyboardTarget.WebDavUrl -> onSubmitWebDavUrl(value)
                     KeyboardTarget.WebDavUser -> onSubmitWebDavUser(value)
                     is KeyboardTarget.WebDavPassword -> onSubmitWebDavPassword(value)
+                    KeyboardTarget.SubsonicUrl -> onSubmitSubsonicUrl(value)
+                    KeyboardTarget.SubsonicApiKey -> onSubmitSubsonicApiKey(value)
+                    KeyboardTarget.SubsonicUser -> onSubmitSubsonicUser(value)
+                    is KeyboardTarget.SubsonicPassword -> onSubmitSubsonicPassword(value)
                     is KeyboardTarget.PlaylistName -> onSubmitPlaylistName(current.m3uFile, value)
                 }
             }

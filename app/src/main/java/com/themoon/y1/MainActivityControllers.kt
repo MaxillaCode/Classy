@@ -31,6 +31,8 @@ import com.themoon.y1.views.ClassyMetrics
 import com.themoon.y1.controllers.settings.SettingsController
 import com.themoon.y1.controllers.storage.StorageController
 import com.themoon.y1.controllers.sync.JellyfinUiController
+import com.themoon.y1.controllers.sync.ServerBrowserController
+import com.themoon.y1.controllers.sync.SubsonicUiController
 import com.themoon.y1.controllers.sync.WebDavUiController
 import com.themoon.y1.controllers.videos.VideoBrowserController
 import com.themoon.y1.controllers.videos.VideoPlayerController
@@ -43,9 +45,12 @@ import com.themoon.y1.navigation.BrowserMode
 import com.themoon.y1.navigation.KeyboardTarget
 import com.themoon.y1.navigation.NavigationManager
 import com.themoon.y1.navigation.ScreenState
+import com.themoon.y1.navigation.ServerLevel
+import com.themoon.y1.managers.LibrarySongs
 import com.themoon.y1.navigation.VideoMode
 import com.themoon.y1.podcasts.PodcastDownloadManager
 import com.themoon.y1.podcasts.PodcastRepository
+import com.themoon.y1.sync.subsonic.SubsonicSyncProvider
 import com.themoon.y1.sync.webdav.LedgerNotSaved
 import com.themoon.y1.sync.webdav.WebDavSync
 import com.themoon.y1.sync.webdav.WebDavSyncProvider
@@ -360,6 +365,32 @@ internal fun MainActivity.initControllers() {
         onHideLoadingPopup = { dismissLoadingOverlay() }
     )
 
+    serverBrowserController = ServerBrowserController(
+        activity = this,
+        rootView = layoutBrowserMode as ViewGroup,
+        rows = containerBrowserItems,
+        list = listVirtualSongs,
+        clickFeedback = { clickFeedback() },
+        open = { state -> changeScreen(state) },
+        localize = { t(it) }
+    )
+
+    serverCoverFlowController = CoverFlowController(
+        activity = this,
+        rootView = layoutBrowserMode as ViewGroup,
+        listVirtualSongs = listVirtualSongs,
+        uniqueAlbumList = serverBrowserController.coverFlow.items,
+        clickFeedback = { clickFeedback() },
+        // The song list of the album, with its downloads
+        onAlbumSelected = { item ->
+            serverBrowserController.coverFlow.albumOf(item)?.let { changeScreen(ScreenState.Server(ServerLevel.Album(it.id, it.name))) }
+        },
+        nowPlayingSong = { currentPlaylist.getOrNull(currentIndex)?.let { LibrarySongs.byPath(it.absolutePath) } },
+        localize = { t(it) },
+        isAdditionalOpenState = { it is ScreenState.ServerCoverFlow },
+        makesThumbnails = false
+    )
+
     musicQuizController = MusicQuizController(
         activity = this,
         rootView = layoutMusicQuizMode as ViewGroup,
@@ -529,6 +560,21 @@ internal fun MainActivity.initControllers() {
             WebDavSyncProvider.getInstance(this).password = password
             NavigationManager.getInstance().popBackStack()
         },
+        onSubmitSubsonicUrl = { url ->
+            SubsonicSyncProvider.getInstance(this).url = url
+            NavigationManager.getInstance().popBackStack()
+        },
+        onSubmitSubsonicApiKey = { key ->
+            SubsonicSyncProvider.getInstance(this).apiKey = key
+            NavigationManager.getInstance().popBackStack()
+        },
+        onSubmitSubsonicUser = { user ->
+            SubsonicSyncProvider.getInstance(this).user = user
+        },
+        onSubmitSubsonicPassword = { password ->
+            SubsonicSyncProvider.getInstance(this).setPassword(password)
+            NavigationManager.getInstance().popBackStack()
+        },
         onSubmitPlaylistName = { m3uFile, name -> playlistController.renamePlaylist(m3uFile, name) },
         onConnectWifi = { ssid, password, isOpen ->
             val wm = getSystemService(Context.WIFI_SERVICE) as? WifiManager
@@ -559,6 +605,9 @@ internal fun MainActivity.initControllers() {
                 KeyboardTarget.WebDavUrl -> WebDavSyncProvider.getInstance(this).url
                 KeyboardTarget.WebDavUser -> WebDavSyncProvider.getInstance(this).user
                 is KeyboardTarget.WebDavPassword -> "" // the keyboard does not mask: the saved password is not shown
+                KeyboardTarget.SubsonicUrl -> SubsonicSyncProvider.getInstance(this).url
+                KeyboardTarget.SubsonicUser -> SubsonicSyncProvider.getInstance(this).user
+                // SubsonicApiKey and SubsonicPassword start empty: the keyboard does not mask its text
                 is KeyboardTarget.PlaylistName -> target.m3uFile.nameWithoutExtension
                 else -> ""
             }
@@ -644,6 +693,20 @@ internal fun MainActivity.initControllers() {
         localize = { t(it) }
     )
 
+    subsonicUiController = SubsonicUiController(
+        activity = this,
+        rootView = layoutSettingsMode as ViewGroup,
+        clickFeedback = { clickFeedback() },
+        onOpenKeyboard = { target -> changeScreen(ScreenState.WifiKeyboard(target)) },
+        onRequestWifi = { changeScreen(MainActivity.STATE_WIFI) },
+        isNetworkConnected = {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            val net = cm?.activeNetworkInfo
+            net != null && net.isConnected
+        },
+        localize = { t(it) }
+    )
+
     otaUpdateManager = OtaUpdateManager(
         activity = this,
         clickFeedback = { clickFeedback() },
@@ -671,6 +734,7 @@ internal fun MainActivity.initControllers() {
         onOpenEqualizer = { changeScreen(ScreenState.Equalizer) },
         onOpenJellyfin = { changeScreen(ScreenState.Jellyfin()) },
         onOpenWebDav = { changeScreen(ScreenState.WebDav()) },
+        onOpenSubsonic = { changeScreen(ScreenState.Subsonic) },
         onOpenUpdateCheck = { otaUpdateManager?.checkForUpdates() },
         onClearCacheConfirmed = {
             MediaLibraryManager.getInstance().musicLibrary.clear()
@@ -703,6 +767,7 @@ internal fun MainActivity.initControllers() {
         registerController(ScreenState.Browser::class.java, browserController)
         registerController(ScreenState.CoverFlow::class.java, coverFlowController)
         registerController(ScreenState.AudiobookCoverFlow::class.java, audiobookCoverFlowController)
+        registerController(ScreenState.ServerCoverFlow::class.java, serverCoverFlowController)
         registerController(ScreenState.Playlists::class.java, playlistController)
         registerController(ScreenState.M3uPlaylistSongs::class.java, playlistController)
         registerController(ScreenState.SmartPlaylistSongs::class.java, playlistController)
@@ -717,6 +782,8 @@ internal fun MainActivity.initControllers() {
         registerController(ScreenState.FmRadioSaved::class.java, fmRadioController)
         registerController(ScreenState.Jellyfin::class.java, jellyfinUiController)
         registerController(ScreenState.WebDav::class.java, webDavUiController)
+        registerController(ScreenState.Subsonic::class.java, subsonicUiController)
+        registerController(ScreenState.Server::class.java, serverBrowserController)
         registerController(ScreenState.Bluetooth::class.java, bluetoothController)
         registerController(ScreenState.Wifi::class.java, wifiController)
         registerController(ScreenState.WifiKeyboard::class.java, wifiKeyboardController)
@@ -760,6 +827,9 @@ internal fun MainActivity.handleMainMenuAction(action: String) {
         "OPEN_BROWSER" -> {
             this.isAudiobookLibraryMode = false
             changeScreen(ScreenState.Browser(BrowserMode.Root))
+        }
+        "OPEN_SERVER" -> {
+            changeScreen(ScreenState.Server())
         }
         "OPEN_VIDEOS" -> {
             changeScreen(ScreenState.Videos(VideoMode.Root))

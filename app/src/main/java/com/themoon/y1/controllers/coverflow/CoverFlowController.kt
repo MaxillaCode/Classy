@@ -79,7 +79,9 @@ class CoverFlowController(
     /** True when Now Playing shows the album art (false: the spectrum has its place). */
     private val nowPlayingShowsArt: () -> Boolean = { true },
     /** The centre button held on a track of the panel. */
-    private val onHoldSong: (song: SongItem) -> Unit = {}
+    private val onHoldSong: (song: SongItem) -> Unit = {},
+    /** Makes the thumbnails of all albums ahead. False for the albums of a server: only the covers that show are loaded. */
+    private val makesThumbnails: Boolean = true
 ) : ScreenController {
 
     private val containerBrowserItems: LinearLayout = rootView.findViewById(R.id.container_browser_items)
@@ -434,7 +436,7 @@ class CoverFlowController(
      * was garbage and CPU time in the first steps.
      */
     private fun checkThumbnails() {
-        if (thumbnailsChecked) return
+        if (thumbnailsChecked || !makesThumbnails) return
         val manager = AlbumCoverManager.getInstance()
         // A check that runs now can be for the old list: check again at the next entry.
         if (manager.isPregenerating()) return
@@ -804,7 +806,9 @@ class CoverFlowController(
             includeFontPadding = false
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             isSingleLine = true
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            // A long text scrolls while the card rests at the centre ([scrollText])
+            ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
+            marqueeRepeatLimit = -1
             alpha = 0f
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1105,6 +1109,14 @@ class CoverFlowController(
         if (textAlpha > 0f && state.textAlbum != state.album) bindText(state)
         state.title.alpha = textAlpha
         state.artist.alpha = textAlpha
+        scrollText(state, textAlpha)
+    }
+
+    /** The long texts of a card scroll only while they show in full: not while the covers move or turn. */
+    private fun scrollText(state: CardState, textAlpha: Float) {
+        val on = textAlpha >= 1f
+        if (state.title.isSelected != on) state.title.isSelected = on
+        if (state.artist.isSelected != on) state.artist.isSelected = on
     }
 
     /** Sets the opacity of the text of the centre card: the track panel changes it ([panelTextLevel]) while the cards stay in place. */
@@ -1113,6 +1125,7 @@ class CoverFlowController(
         val textAlpha = CoverFlowMotion.textAlpha(0f, motion.textLevel) * panelTextLevel
         state.title.alpha = textAlpha
         state.artist.alpha = textAlpha
+        scrollText(state, textAlpha)
     }
 
     /** The card values at each slot: made one time with the cards, no trigonometry for each step. */

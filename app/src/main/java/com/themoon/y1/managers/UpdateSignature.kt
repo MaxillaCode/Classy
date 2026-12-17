@@ -13,8 +13,12 @@ import java.util.jar.JarFile
  */
 object UpdateSignature {
 
-    /** SHA-256 of the certificate (CN=Classy, O=ClassyPlayer) of the release key, which signs each release since 20261111. */
-    const val RELEASE_CERT_SHA256 = "addbf52df5c9b0b41d710ca1928cb90a9b7d3b59b7921c03695480710cbe34bd"
+    /**
+     * SHA-256 of the certificate (CN=MaxillaCode Classy) of the key that signs the releases of [UpdateChannel.REPOSITORY].
+     * The key of the ClassyPlayer releases is not trusted here: such an update would replace this app with one that
+     * does not have its Aurral functions.
+     */
+    const val RELEASE_CERT_SHA256 = "7873e6a5c5728937b2db79f52b59a8366145402a048b6b81b9d0c7ddb28b45bd"
 
     enum class Verdict {
         /** Signed with a trusted key, and the update can replace the installed app. */

@@ -11,6 +11,7 @@ import android.util.Log
 import com.themoon.y1.MainActivity
 import com.themoon.y1.R
 import com.themoon.y1.updateStatusBarPlayOn
+import com.themoon.y1.sync.subsonic.ServerStreams
 import com.themoon.y1.managers.AudioPlayerManager
 import com.themoon.y1.managers.LibrarySongs
 import com.themoon.y1.managers.MediaLibraryManager
@@ -350,12 +351,12 @@ object CastManager {
         }
     }
 
-    /** True when a speaker plays the current track: a file. The Y2 plays a podcast stream itself (no file to serve). */
+    /** True when a speaker plays the current track: a file. The Y2 plays a podcast or server stream itself (no file to serve). */
     fun playsCurrentTrack(): Boolean {
         if (!isActive) return false
         val m = MainActivity.instance ?: return true
         val file = m.currentPlaylist.getOrNull(m.currentIndex) ?: return true
-        return !file.absolutePath.startsWith("/PODCAST_STREAM")
+        return !file.absolutePath.startsWith("/PODCAST_STREAM") && !ServerStreams.isStream(file.absolutePath)
     }
 
     private fun snapshot(): CastSync.Local {
