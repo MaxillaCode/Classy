@@ -72,7 +72,10 @@ class SubsonicClient(baseUrl: String, private val auth: SubsonicAuth, trust: Pin
         base.newBuilder().query(null).fragment(null).addPathSegment("rest").addPathSegment(method).build()
 
     /** Calls [method] and returns its `subsonic-response`. */
-    fun call(method: String, vararg params: Pair<String, String>): JSONObject = post(method, params, CALL_TIMEOUT_S) { body ->
+    fun call(method: String, vararg params: Pair<String, String>): JSONObject = callWithin(CALL_TIMEOUT_S, method, *params)
+
+    /** [call], in at most [seconds]. */
+    fun callWithin(seconds: Long, method: String, vararg params: Pair<String, String>): JSONObject = post(method, params, seconds) { body ->
         parseSubsonic(String(Propfind.readLimited(body.byteStream()), Charsets.UTF_8))
     }
 

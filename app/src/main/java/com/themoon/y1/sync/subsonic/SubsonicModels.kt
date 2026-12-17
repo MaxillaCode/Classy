@@ -97,19 +97,20 @@ class SubsonicLibrary(private val call: (method: String, params: Array<out Pair<
         return sortedWith { a, b -> order.compare(name(a), name(b)) }
     }
 
-    private fun JSONObject.child(name: String): JSONObject = optJSONObject(name) ?: JSONObject()
-
-    /** The objects of the array [name]. Some servers send one object in place of an array with one entry. */
-    private fun JSONObject.list(name: String): List<JSONObject> = when (val v = opt(name)) {
-        is JSONArray -> (0 until v.length()).mapNotNull { v.optJSONObject(it) }
-        is JSONObject -> listOf(v)
-        else -> emptyList()
-    }
-
-    /** Android gives the text "null" for a JSON null. */
-    private fun JSONObject.text(name: String): String = if (isNull(name)) "" else optString(name, "")
-
     companion object {
         const val PAGE = 500
     }
 }
+
+/** The object [name], empty when it is not there. */
+internal fun JSONObject.child(name: String): JSONObject = optJSONObject(name) ?: JSONObject()
+
+/** The objects of the array [name]. Some servers send one object in place of an array with one entry. */
+internal fun JSONObject.list(name: String): List<JSONObject> = when (val v = opt(name)) {
+    is JSONArray -> (0 until v.length()).mapNotNull { v.optJSONObject(it) }
+    is JSONObject -> listOf(v)
+    else -> emptyList()
+}
+
+/** Android gives the text "null" for a JSON null. */
+internal fun JSONObject.text(name: String): String = if (isNull(name)) "" else optString(name, "")
