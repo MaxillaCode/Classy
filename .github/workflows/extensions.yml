@@ -1,0 +1,43 @@
+name: Build Decoder Extensions
+
+# Builds app/libs/extension-ffmpeg-release.aar (docs/exoplayer-extensions.md) and commits it to this branch.
+on:
+  push:
+    branches:
+      - "build/**"
+    paths:
+      - "tools/exoplayer_extensions/**"
+      - ".github/workflows/extensions.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  ffmpeg:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build cmake libncurses5-dev libtinfo6 yasm
+          curl -sSfL -o /tmp/ndk.zip https://dl.google.com/android/repository/android-ndk-r21e-linux-x86_64.zip
+          unzip -q /tmp/ndk.zip -d "$HOME"
+      - name: ExoPlayer jars
+        run: chmod +x gradlew && ./gradlew -q assembleY2Release
+      - name: Build
+        run: |
+          NDK_PATH="$HOME/android-ndk-r21e" ANDROID_HOME="$ANDROID_HOME" tools/exoplayer_extensions/build.sh "$RUNNER_TEMP/ext" || {
+            tail -30 "$RUNNER_TEMP"/ext/exoplayer/extensions/ffmpeg/src/main/jni/ffmpeg/{configure,make}.log "$RUNNER_TEMP"/ext/exoplayer/extensions/ffmpeg/src/main/jni/cmake.log; exit 1; }
+      - name: Commit
+        run: |
+          mkdir /tmp/x && unzip -q app/libs/extension-ffmpeg-release.aar -d /tmp/x
+          for s in ff_alac_decoder ff_ac3_decoder ff_eac3_decoder; do nm -D /tmp/x/jni/armeabi-v7a/libffmpegJNI.so >/dev/null 2>&1; grep -qa "${s%_decoder}" /tmp/x/jni/armeabi-v7a/libffmpegJNI.so || echo "::warning::$s not seen"; done
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -- app/libs/extension-flac-release.aar app/libs/extension-opus-release.aar
+          git add app/libs/extension-ffmpeg-release.aar
+          git commit -m "build(deps): FFmpeg extension with the AC-3 and E-AC-3 decoders"
+          git push

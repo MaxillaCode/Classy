@@ -4,7 +4,7 @@
 
 | File | Native library | Decodes | Built from |
 | --- | --- | --- | --- |
-| `extension-ffmpeg-release.aar` | `libffmpegJNI.so` | ALAC (`.m4a` Apple Lossless) | FFmpeg 4.4.5, ALAC decoder only |
+| `extension-ffmpeg-release.aar` | `libffmpegJNI.so` | ALAC (`.m4a` Apple Lossless), AC-3 and E-AC-3 (Dolby Digital, Dolby Digital Plus; surround mixed to stereo) | FFmpeg 4.4.5, only these decoders |
 | `extension-flac-release.aar` | `libflacJNI.so` | FLAC | libFLAC 1.4.3 |
 | `extension-opus-release.aar` | `libopusV2JNI.so` | Opus | libopus 1.5.2 (fixed point) |
 
@@ -21,7 +21,7 @@ tools/exoplayer_extensions/build.sh /tmp/exoplayer-extensions
 The first `./gradlew` run fills the Gradle cache with the ExoPlayer 2.13.3 jars that the extension classes are compiled against. The script then:
 
 1. clones ExoPlayer at tag `r2.13.3` and downloads the FFmpeg, FLAC and Opus release tarballs, checking each against the SHA-256 pinned at the top of the script;
-2. builds FFmpeg's static libraries with only the ALAC decoder, then `libffmpegJNI.so` with CMake;
+2. builds FFmpeg's static libraries with only the decoders of `FFMPEG_DECODERS`, then `libffmpegJNI.so` with CMake;
 3. builds `libflacJNI.so` and `libopusV2JNI.so` with `ndk-build`, using `flac_sources.mk` and `libopus.mk` from this folder (the ones in the ExoPlayer tree list the source files of the older library versions);
 4. compiles each extension's Java sources with `javac -source 8 -target 8`, and zips them with the stripped library, the extension's manifest and its ProGuard rules into `app/libs/extension-<name>-release.aar`.
 
