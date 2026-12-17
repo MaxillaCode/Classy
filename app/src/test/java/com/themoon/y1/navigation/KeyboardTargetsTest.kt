@@ -20,6 +20,10 @@ class KeyboardTargetsTest {
         KeyboardTarget.WebDavUrl,
         KeyboardTarget.WebDavUser,
         KeyboardTarget.WebDavPassword("eve"),
+        KeyboardTarget.SubsonicUrl,
+        KeyboardTarget.SubsonicApiKey,
+        KeyboardTarget.SubsonicUser,
+        KeyboardTarget.SubsonicPassword("kim"),
         KeyboardTarget.PlaylistName(java.io.File("/storage/sdcard1/Playlists/Rock.m3u8"))
     )
 
@@ -35,6 +39,16 @@ class KeyboardTargetsTest {
         assertEquals(KeyboardSubmit.Accepted("eve", KeyboardTarget.WebDavPassword("eve")), KeyboardTargets.submit(KeyboardTarget.WebDavUser, " eve "))
         assertEquals(KeyboardSubmit.Accepted(" p w "), KeyboardTargets.submit(KeyboardTarget.WebDavPassword("eve"), " p w "))
         assertEquals("Login", KeyboardTargets.actionLabel(KeyboardTarget.WebDavPassword("eve"), localize))
+    }
+
+    @Test
+    fun subsonic_urlMustBeHttp_keyIsTrimmed_userLeadsToPassword() {
+        assertEquals(KeyboardSubmit.Accepted("https://music.example"), KeyboardTargets.submit(KeyboardTarget.SubsonicUrl, " https://music.example "))
+        assertEquals(KeyboardSubmit.Rejected("URL must start with http:// or https://"), KeyboardTargets.submit(KeyboardTarget.SubsonicUrl, "music.example"))
+        assertEquals(KeyboardSubmit.Accepted("k1"), KeyboardTargets.submit(KeyboardTarget.SubsonicApiKey, " k1 "))
+        assertEquals(KeyboardSubmit.Rejected("Please enter the API key."), KeyboardTargets.submit(KeyboardTarget.SubsonicApiKey, " "))
+        assertEquals(KeyboardSubmit.Accepted("kim", KeyboardTarget.SubsonicPassword("kim")), KeyboardTargets.submit(KeyboardTarget.SubsonicUser, " kim "))
+        assertEquals(KeyboardSubmit.Accepted(" p w "), KeyboardTargets.submit(KeyboardTarget.SubsonicPassword("kim"), " p w "))
     }
 
     @Test
@@ -91,7 +105,8 @@ class KeyboardTargetsTest {
 
     @Test
     fun actionLabels() {
-        val expected = listOf("Connect", "Search", "Search", "Next", "Login", "Save", "Next", "Login", "Login", "Save", "Next", "Login", "Save")
+        val expected = listOf("Connect", "Search", "Search", "Next", "Login", "Save", "Next", "Login", "Login", "Save", "Next", "Login",
+            "Save", "Save", "Next", "Login", "Save")
         assertEquals(expected, all.map { KeyboardTargets.actionLabel(it, localize) })
     }
 
@@ -122,7 +137,8 @@ class KeyboardTargetsTest {
         for (t in all) {
             val r = KeyboardTargets.submit(t, "x")
             val hasNext = r is KeyboardSubmit.Accepted && r.next != null
-            val isUsername = t is KeyboardTarget.LastFmUsername || t is KeyboardTarget.JellyfinUsername || t is KeyboardTarget.WebDavUser
+            val isUsername = t is KeyboardTarget.LastFmUsername || t is KeyboardTarget.JellyfinUsername || t is KeyboardTarget.WebDavUser ||
+                t is KeyboardTarget.SubsonicUser
             assertEquals(t.toString(), isUsername, hasNext)
         }
     }

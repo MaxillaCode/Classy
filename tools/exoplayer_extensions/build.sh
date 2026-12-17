@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds app/libs/extension-{ffmpeg,flac,opus}-release.aar: the FFmpeg (ALAC), FLAC and Opus
+# Builds app/libs/extension-{ffmpeg,flac,opus}-release.aar: the FFmpeg (ALAC, AC-3, E-AC-3), FLAC and Opus
 # decoder extensions of ExoPlayer 2.13.3, for armeabi-v7a (the only ABI the app packages).
 #
 #   tools/exoplayer_extensions/build.sh <work dir>
@@ -14,7 +14,7 @@ set -euo pipefail
 EXOPLAYER_TAG=r2.13.3
 FFMPEG=ffmpeg-4.4.5      # newest FFmpeg the 2.13.3 glue builds with (5.0 removed APIs it calls)
 FFMPEG_SHA256=f9514e0d3515aee5a271283df71636e1d1ff7274b15853bcd84e144be416ab07
-FFMPEG_DECODERS=(alac)   # the formats Android 4.x cannot decode itself; FLAC and Opus have their own extensions
+FFMPEG_DECODERS=(alac ac3 eac3)   # the formats Android 4.x cannot decode itself; FLAC and Opus have their own extensions
 FLAC=flac-1.4.3
 FLAC_SHA256=6c58e69cd22348f441b861092b825e591d0b822e106de6eb0ee4d05d27205b70
 OPUS=opus-1.5.2
@@ -47,6 +47,11 @@ EXT="$WORK/exoplayer/extensions"
 
 # ---- FFmpeg: static libavcodec / libswresample / libavutil, then the JNI library ----
 JNI="$EXT/ffmpeg/src/main/jni"
+# Surround sound (AC-3, E-AC-3) is mixed to stereo by the decoder: the player has two channels
+if ! grep -q request_channel_layout "$JNI/ffmpeg_jni.cc"; then
+  [ "$(grep -c '^ *context->request_sample_fmt =$' "$JNI/ffmpeg_jni.cc")" = 1 ] || { echo "ffmpeg_jni.cc is not as expected"; exit 1; }
+  sed -i 's|^\( *\)context->request_sample_fmt =$|\1context->request_channel_layout = AV_CH_LAYOUT_STEREO;\n&|' "$JNI/ffmpeg_jni.cc"
+fi
 rm -rf "$JNI/ffmpeg" && mkdir "$JNI/ffmpeg" && tar -xf "$FFMPEG.tar.xz" -C "$JNI/ffmpeg" --strip-components=1
 DECODERS=""; for d in "${FFMPEG_DECODERS[@]}"; do DECODERS="$DECODERS --enable-decoder=$d"; done
 (cd "$JNI/ffmpeg" && ./configure \
