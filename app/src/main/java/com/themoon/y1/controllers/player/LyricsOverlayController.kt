@@ -22,6 +22,9 @@ import com.themoon.y1.ThemeManager
 import com.themoon.y1.managers.AudioPlayerManager
 import com.themoon.y1.managers.Id3
 import com.themoon.y1.managers.M4bChapterParser
+import com.themoon.y1.sync.subsonic.ServerLyrics
+import com.themoon.y1.sync.subsonic.ServerStreams
+import com.themoon.y1.sync.subsonic.SubsonicSyncProvider
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileInputStream
@@ -35,6 +38,9 @@ import com.themoon.y1.views.ClassyTextView
 
 /** Line ends of a lyrics file: CRLF, LF and CR only (as readLine). */
 private val LINE_END = Regex("\r\n|\r|\n")
+
+/** A tag line of an .lrc file: "[ar:Name]". */
+private val LRC_TAG = Regex("\\uFEFF?\\s*\\[[A-Za-z#]+:.*]\\s*")
 
 /**
  * Controller and parser for synchronized LRC, embedded USLT ID3, and M4B chapter lyrics.
@@ -343,6 +349,11 @@ class LyricsOverlayController(
     /** Lyrics thread: the lyrics of [audioFile] (M4B chapters, a .lrc file, or the embedded tag). */
     private fun readLyrics(audioFile: File?): LyricsData {
         val data = LyricsData()
+        // A song of the server has no file here: the server gives its lyrics
+        ServerStreams.songAt(audioFile?.path)?.let { song ->
+            readText(ServerLyrics.read(SubsonicSyncProvider.getInstance(context).client(), song.id), data)
+            return data
+        }
         if (audioFile == null || !audioFile.exists()) return data
         val path = audioFile.absolutePath
 
@@ -382,8 +393,13 @@ class LyricsOverlayController(
                         }
                     }
                     br.close()
-                    data.timestamps = ArrayList(data.synced.keys)
-                    return data
+                    if (data.synced.isNotEmpty()) {
+                        data.timestamps = ArrayList(data.synced.keys)
+                        return data
+                    }
+                    // No times: the lines are plain lyrics, without the tags of the file ("[ar:Name]")
+                    readText(lrcFile.readLines().filterNot { LRC_TAG.matches(it) }.joinToString("\n"), data)
+                    if (data.plain != null) return data
                 } catch (ignored: Exception) {}
             }
         }
@@ -405,10 +421,15 @@ class LyricsOverlayController(
             plain = Id3.lyrics(audioFile)
         }
 
-        // A tag with no visible text (an empty ID3 USLT frame has only a NUL) is no lyrics: no blank lyrics view
-        plain = LyricsText.plain(plain)
+        readText(plain, data)
+        return data
+    }
 
-        // 4. Test if plain lyrics string contains embedded LRC timestamps
+    /** Lyrics thread: puts the lyrics [text] in [data], as synced lines when it has LRC timestamps, else as plain text. */
+    private fun readText(text: String?, data: LyricsData) {
+        // A tag with no visible text (an empty ID3 USLT frame has only a NUL) is no lyrics: no blank lyrics view
+        val plain = LyricsText.plain(text)
+
         if (!plain.isNullOrEmpty()) {
             val pattern = Pattern.compile("\\[(\\d{2}):(\\d{2})\\.(\\d{2,3})\\](.*)")
             var isSyncedLrc = false
@@ -424,21 +445,20 @@ class LyricsOverlayController(
                     var ms = msStr.toInt()
                     if (msStr.length == 2) ms *= 10
                     val totalMs = (min * 60 * 1000) + (sec * 1000) + ms
-                    val text = m.group(4)?.trim() ?: ""
-                    if (LyricsText.isVisible(text)) {
-                        data.synced[totalMs] = text
+                    val words = m.group(4)?.trim() ?: ""
+                    if (LyricsText.isVisible(words)) {
+                        data.synced[totalMs] = words
                     }
                 }
             }
 
             if (isSyncedLrc) {
                 data.timestamps = ArrayList(data.synced.keys)
-                return data
+                return
             }
 
             data.plain = plain
         }
-        return data
     }
 
     fun updateProgress(currentPos: Int, duration: Int, playing: Boolean) {

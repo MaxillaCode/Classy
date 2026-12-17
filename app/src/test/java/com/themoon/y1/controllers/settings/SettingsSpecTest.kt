@@ -61,7 +61,7 @@ class SettingsSpecTest {
                 "Voice" to listOf("Voice Search", "Speech Model"),
                 "Connectivity" to listOf("Bluetooth", "Wi-Fi", "Web Server", "Auto USB Drive", "Use as USB Drive"),
                 "Battery" to listOf("Battery"),
-                "Library" to listOf("Jellyfin Sync", "WebDAV Sync", "No Playlist Duplicates", "Last.fm Account", "Scrobble to Last.fm", "Clear Album Art & Info"),
+                "Library" to listOf("Jellyfin Sync", "WebDAV Sync", "Subsonic Sync", "No Playlist Duplicates", "Last.fm Account", "Scrobble to Last.fm", "Clear Album Art & Info"),
                 "Date & Time" to listOf("Date & Time"),
                 "General" to listOf(
                     "Language", "Export Settings", "Import Settings", "Reset Settings", "Restart", "Power Off"
