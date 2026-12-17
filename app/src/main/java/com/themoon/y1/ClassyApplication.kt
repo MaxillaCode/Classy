@@ -31,6 +31,7 @@ class ClassyApplication : MultiDexApplication() {
         com.themoon.y1.battery.BatteryHistory.start(this)
         stopStaleProcesses()
         com.themoon.y1.sync.webdav.WebDavAutoSyncReceiver.register(this)
+        com.themoon.y1.sync.subsonic.ServerAutoSync.register(this)
     }
 
     /**

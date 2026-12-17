@@ -18,6 +18,7 @@ import com.themoon.y1.managers.AlbumCoverManager
 import com.themoon.y1.managers.AudioPlayerManager
 import com.themoon.y1.managers.MediaLibraryManager
 import com.themoon.y1.managers.Plurals
+import com.themoon.y1.managers.Unplayable
 import com.themoon.y1.models.ArtistNames
 import com.themoon.y1.models.SongItem
 import com.themoon.y1.podcasts.PodcastDownloadManager
@@ -163,6 +164,8 @@ class SongListAdapter(
             (layout.getChildAt(1) as TextView).text = displayTitle
             convertView
         }
+
+        btn.alpha = if (!isPodcast && Unplayable.isMarked(song.file)) ArtRow.GREY_ALPHA else 1f
 
         var hasProgress = false
         if (main != null && main.isAudiobookLibraryMode) {
@@ -325,6 +328,7 @@ class SongListAdapter(
         // The scan keeps the length; a library cache from before it did is read from the file once
         val length = if (song.durationMs > 0L) TimeFormat.format(song.durationMs) else durations[path]
         art.bind(song.title, artist, length ?: "")
+        art.setGrey(Unplayable.isMarked(song.file))
         art.image.tag = path
         if (length == null) loadDuration(path, art) else stopWaiting(art)
 

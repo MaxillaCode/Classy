@@ -2,6 +2,7 @@ package com.themoon.y1.managers
 
 import com.themoon.y1.MainActivity
 import com.themoon.y1.models.SongItem
+import com.themoon.y1.sync.subsonic.ServerStreams
 
 /**
  * Finds a library item by its file path in O(1). The map is made again when a list changed: another
@@ -63,13 +64,13 @@ internal class LibraryPathIndex<T : Any>(private val pathOf: (T) -> String) {
 object LibrarySongs {
     private val index = LibraryPathIndex<SongItem> { it.file.absolutePath }
 
-    fun byPath(path: String): SongItem? =
+    fun byPath(path: String): SongItem? = ServerStreams.itemAt(path) ?:
         index.find(path, listOf(MainActivity.customLibrary, MainActivity.audiobookLibrary))
 
     private val musicIndex = LibraryPathIndex<SongItem> { it.file.absolutePath }
 
     /** Only the songs (not the audiobooks), as the Bluetooth track data searched them before. */
-    fun songByPath(path: String): SongItem? = musicIndex.find(path, listOf(MainActivity.customLibrary))
+    fun songByPath(path: String): SongItem? = ServerStreams.itemAt(path) ?: musicIndex.find(path, listOf(MainActivity.customLibrary))
 }
 
 /**

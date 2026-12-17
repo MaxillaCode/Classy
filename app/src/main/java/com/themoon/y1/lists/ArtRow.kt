@@ -13,6 +13,7 @@ import android.widget.TextView
 import com.themoon.y1.ThemeManager
 import com.themoon.y1.views.ClassyLists
 import com.themoon.y1.views.FocusLook
+import com.themoon.y1.views.TablerIcons
 import com.themoon.y1.views.ClassyTextView
 
 /**
@@ -75,7 +76,21 @@ class ArtRow private constructor(context: Context, inListView: Boolean) {
 
     private val arrow = ClassyLists.arrow(context, leftMarginDp = 6)
 
+    /** The green check of a row that is on the player ([setHere]). */
+    private val check = ImageView(context).apply {
+        visibility = View.GONE
+        layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { leftMargin = dp(8) }
+    }
+
+    /** The box at the left while the user selects rows ([setSelected]). */
+    private val box = ImageView(context).apply {
+        visibility = View.GONE
+        layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { rightMargin = dp(8) }
+    }
+    private var boxShows: Boolean? = null
+
     init {
+        view.addView(box)
         view.addView(image)
         val text = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -84,14 +99,40 @@ class ArtRow private constructor(context: Context, inListView: Boolean) {
         text.addView(title)
         text.addView(subtitle)
         view.addView(text)
+        view.addView(check)
         view.addView(trailing)
         view.addView(arrow)
         ClassyLists.styleRow(view, title, heightDp = HEIGHT_DP)
         view.tag = this
     }
 
+    /** Shows the green check: the music of the row is on the player. [bind] takes it away. */
+    fun setHere(here: Boolean) {
+        if (here && check.drawable == null) check.setImageBitmap(TablerIcons.render(TablerIcons.CHECK, dp(18), CHECK_GREEN))
+        check.visibility = if (here) View.VISIBLE else View.GONE
+    }
+
+    /** Shows the box at the left, with a check when [selected]; null shows no box. */
+    fun setSelected(selected: Boolean?) {
+        if (selected == boxShows) return
+        boxShows = selected
+        box.visibility = if (selected == null) View.GONE else View.VISIBLE
+        if (selected == null) return
+        val icon = if (selected) TablerIcons.CHECKBOX else TablerIcons.SQUARE
+        box.setImageBitmap(TablerIcons.render(icon, dp(24), if (selected) CHECK_GREEN else BOX_GREY))
+    }
+
+    /** Grey: a song that the player cannot play. [bind] takes it away. */
+    fun setGrey(grey: Boolean) {
+        val alpha = if (grey) GREY_ALPHA else 1f
+        for (v in listOf(image, title, subtitle, trailing)) v.alpha = alpha
+    }
+
     /** Sets the texts; an empty [line2] shows no second line. The image stays: set it with [image]. */
     fun bind(line1: String, line2: String, right: String? = null) {
+        setHere(false)
+        setSelected(null)
+        setGrey(false)
         title.text = line1
         subtitle.text = line2
         subtitle.visibility = if (line2.isEmpty()) View.GONE else View.VISIBLE
@@ -140,6 +181,12 @@ class ArtRow private constructor(context: Context, inListView: Boolean) {
     companion object {
         /** Row height. */
         const val HEIGHT_DP = 64
+
+        private const val CHECK_GREEN = 0xFF34C759.toInt()
+        private const val BOX_GREY = 0xFF8E8E93.toInt()
+
+        /** Of the texts and the image of a row that cannot play. */
+        const val GREY_ALPHA = 0.35f
 
         /** The row of [convertView] if it is an ART row, else a new row (for a ListView when [inListView]). */
         fun of(convertView: View?, context: Context, inListView: Boolean = true): ArtRow =

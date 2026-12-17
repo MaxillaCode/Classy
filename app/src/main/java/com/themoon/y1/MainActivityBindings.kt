@@ -62,6 +62,7 @@ internal fun MainActivity.initViewBindings() {
     rootContent.addView(layoutLoadingOverlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
     tvStatusBarTitle = findViewById(R.id.tv_status_clock)
+    tvStatusBarTitle?.isSelected = true // a long title (an album name) scrolls
     tvStatusBarTitle?.setShadowLayer(0f, 0f, 0f, 0)
     tvStatusBarTitle?.typeface = ThemeManager.getCustomFontBold()
     ivStatusWifi = findViewById(R.id.iv_status_wifi)

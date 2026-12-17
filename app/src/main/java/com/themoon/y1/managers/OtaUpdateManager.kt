@@ -51,10 +51,10 @@ class OtaUpdateManager(
 
         // Read from the release asset rather than a file on main: the workflow publishes
         // dist/update.json with every release, so this URL needs nothing committed to the repo.
-        const val UPDATE_JSON_URL = "https://github.com/ClassyPlayer/Classy/releases/latest/download/update.json"
+        const val UPDATE_JSON_URL = "https://github.com/${UpdateChannel.REPOSITORY}/releases/latest/download/update.json"
 
         /** The update metadata of the Y1 build (minSdk 17), with its own APK. */
-        const val UPDATE_JSON_URL_Y1 = "https://github.com/ClassyPlayer/Classy/releases/latest/download/update-y1.json"
+        const val UPDATE_JSON_URL_Y1 = "https://github.com/${UpdateChannel.REPOSITORY}/releases/latest/download/update-y1.json"
 
         /**
          * The update metadata for Android [sdk]. Below Android 4.4 (the Y1 has 4.2) the player gets the Y1 build, also
@@ -233,7 +233,7 @@ class OtaUpdateManager(
                 var apkUrl = root.optString("apkUrl", "")
                 if (apkUrl.isEmpty()) {
                     val apkName = root.optString("apkName", root.optString("outputFile", "Classy.apk"))
-                    apkUrl = "https://github.com/ClassyPlayer/Classy/releases/latest/download/$apkName"
+                    apkUrl = "https://github.com/${UpdateChannel.REPOSITORY}/releases/latest/download/$apkName"
                 }
 
                 val finalApkUrl = apkUrl

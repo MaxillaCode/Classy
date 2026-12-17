@@ -9,7 +9,7 @@ import org.junit.Test
 class MenuItemsTest {
 
     private val defaultOrder = listOf(
-        "btn_now", "btn_music", "btn_videos", "btn_photos", "btn_musicquiz", "btn_games", "btn_podcasts",
+        "btn_now", "btn_music", "btn_server", "btn_videos", "btn_photos", "btn_musicquiz", "btn_games", "btn_podcasts",
         "btn_audiobooks", "btn_books", "btn_radio", "btn_bt", "btn_wifi", "btn_play_on", "btn_set", "btn_web"
     )
 

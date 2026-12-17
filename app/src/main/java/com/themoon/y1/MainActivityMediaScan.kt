@@ -100,6 +100,10 @@ internal fun MainActivity.startMediaLibraryScanInternal() {
                 if (isBrowserControllerInitialized() && NavigationManager.getInstance().currentState is ScreenState.Browser) {
                     browserController.buildFileBrowserUI()
                 }
+                if (isRescanWanted) {
+                    isRescanWanted = false
+                    startMediaLibraryScanInternal()
+                }
             }
         }
     })
