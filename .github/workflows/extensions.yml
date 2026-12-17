@@ -30,8 +30,13 @@ jobs:
         run: chmod +x gradlew && ./gradlew -q assembleY2Release
       - name: Build
         run: |
-          NDK_PATH="$HOME/android-ndk-r21e" ANDROID_HOME="$ANDROID_HOME" tools/exoplayer_extensions/build.sh "$RUNNER_TEMP/ext" || {
-            tail -30 "$RUNNER_TEMP"/ext/exoplayer/extensions/ffmpeg/src/main/jni/ffmpeg/{configure,make}.log "$RUNNER_TEMP"/ext/exoplayer/extensions/ffmpeg/src/main/jni/cmake.log; exit 1; }
+          if ! NDK_PATH="$HOME/android-ndk-r21e" tools/exoplayer_extensions/build.sh "$RUNNER_TEMP/ext" > "$RUNNER_TEMP/build.log" 2>&1; then
+            J="$RUNNER_TEMP/ext/exoplayer/extensions"
+            for f in "$RUNNER_TEMP/build.log" "$J"/ffmpeg/src/main/jni/ffmpeg/ffbuild/config.log "$J"/ffmpeg/src/main/jni/cmake.log "$J"/flac/src/main/jni/ndk-build.log "$J"/opus/src/main/jni/ndk-build.log; do
+              [ -s "$f" ] && echo "::error::$(basename "$f"): $(tail -12 "$f" | tr '\n' '~' | tail -c 1500)"
+            done
+            exit 1
+          fi
       - name: Commit
         run: |
           mkdir /tmp/x && unzip -q app/libs/extension-ffmpeg-release.aar -d /tmp/x
