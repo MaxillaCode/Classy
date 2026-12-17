@@ -129,7 +129,7 @@ class ScrobbleTest {
                 val length = head.firstOrNull { it.startsWith("Content-Length:", true) }?.substringAfter(':')?.trim()?.toInt() ?: 0
                 requests += (head + String(CharArray(length) { input.read().toChar() })).joinToString("\n")
                 if (a != null) c.getOutputStream().write(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${a.length}\r\nConnection: close\r\n\r\n$a".toByteArray())
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${a.toByteArray().size}\r\nConnection: close\r\n\r\n$a".toByteArray())
             }
         }
         return SubsonicClient("http://127.0.0.1:${socket.localPort}/music", auth, null)
@@ -149,6 +149,26 @@ class ScrobbleTest {
         Thread.sleep(200)
         assertEquals(1, requests.size)
         assertFalse(requests[0].contains("time="))
+    }
+
+    @Test
+    fun theAlbumsThatMissATrack_comeFromTheApiOfAurral() {
+        fun page(more: Boolean, vararg albums: String) = """{"kind":"albums","hasMore":$more,"albums":[${albums.joinToString(",")}]}"""
+        val c = client(
+            page(true, """{"identityKey":"a:1/ü","trackCount":12,"availableTrackCount":3}"""),
+            page(false, """{"identityKey":"b","trackCount":5,"availableTrackCount":5}""")
+        )
+        val incomplete = c.incompleteAlbums()!!
+        assertEquals(setOf("a:1/ü"), incomplete)
+        assertTrue(requests[1], requests[1].contains("/api/library?kind=albums&status=missing") && requests[1].contains("page=2"))
+        fun album(id: String) = ServerAlbum(id, id, "X", 0, "")
+        val all = listOf(album("album:a:1%2F%C3%BC"), album("album:b"))
+        val library = CompleteAlbums(object : ServerLibrary by SubsonicLibrary({ _, _ -> org.json.JSONObject() }) {
+            override fun albums() = all
+        }, incomplete)
+        assertEquals(listOf("album:b"), library.albums().map { it.id })
+        assertNull(client("<html>").incompleteAlbums())
+        assertNull(client("{}", auth = SubsonicAuth.Token("u", "s", "t")).incompleteAlbums())
     }
 
     @Test

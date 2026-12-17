@@ -65,6 +65,8 @@ sealed interface ScreenState {
     data class WebDav(val level: WebDavLevel = WebDavLevel.Root) : ScreenState
     /** Subsonic sync: the server and the sign-in. */
     data object Subsonic : ScreenState
+    /** Main menu → Aurral → Cover Flow: the albums of the server. */
+    data object ServerCoverFlow : ScreenState
     /** Main menu → Aurral: a menu or a list of the Subsonic server. */
     data class Server(val level: ServerLevel = ServerLevel.Root) : ScreenState
 }

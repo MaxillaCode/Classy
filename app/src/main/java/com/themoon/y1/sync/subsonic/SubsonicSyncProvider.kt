@@ -98,6 +98,11 @@ class SubsonicSyncProvider private constructor(context: Context) {
         get() = prefs.getBoolean("downloads_paused", false)
         set(v) { prefs.edit().putBoolean("downloads_paused", v).apply() }
 
+    /** The album lists and Cover Flow leave out the albums that miss a track. */
+    var completeOnly: Boolean
+        get() = prefs.getBoolean("complete_only", false)
+        set(v) { prefs.edit().putBoolean("complete_only", v).apply() }
+
     /** A sync removes the downloads that the server does not have any more. */
     var removesGone: Boolean
         get() = prefs.getBoolean("removes_gone", true)

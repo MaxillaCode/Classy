@@ -45,6 +45,8 @@ import com.themoon.y1.navigation.BrowserMode
 import com.themoon.y1.navigation.KeyboardTarget
 import com.themoon.y1.navigation.NavigationManager
 import com.themoon.y1.navigation.ScreenState
+import com.themoon.y1.navigation.ServerLevel
+import com.themoon.y1.managers.LibrarySongs
 import com.themoon.y1.navigation.VideoMode
 import com.themoon.y1.podcasts.PodcastDownloadManager
 import com.themoon.y1.podcasts.PodcastRepository
@@ -371,6 +373,22 @@ internal fun MainActivity.initControllers() {
         clickFeedback = { clickFeedback() },
         open = { state -> changeScreen(state) },
         localize = { t(it) }
+    )
+
+    serverCoverFlowController = CoverFlowController(
+        activity = this,
+        rootView = layoutBrowserMode as ViewGroup,
+        listVirtualSongs = listVirtualSongs,
+        uniqueAlbumList = serverBrowserController.coverFlow.items,
+        clickFeedback = { clickFeedback() },
+        // The song list of the album, with its downloads
+        onAlbumSelected = { item ->
+            serverBrowserController.coverFlow.albumOf(item)?.let { changeScreen(ScreenState.Server(ServerLevel.Album(it.id, it.name))) }
+        },
+        nowPlayingSong = { currentPlaylist.getOrNull(currentIndex)?.let { LibrarySongs.byPath(it.absolutePath) } },
+        localize = { t(it) },
+        isAdditionalOpenState = { it is ScreenState.ServerCoverFlow },
+        makesThumbnails = false
     )
 
     musicQuizController = MusicQuizController(
@@ -749,6 +767,7 @@ internal fun MainActivity.initControllers() {
         registerController(ScreenState.Browser::class.java, browserController)
         registerController(ScreenState.CoverFlow::class.java, coverFlowController)
         registerController(ScreenState.AudiobookCoverFlow::class.java, audiobookCoverFlowController)
+        registerController(ScreenState.ServerCoverFlow::class.java, serverCoverFlowController)
         registerController(ScreenState.Playlists::class.java, playlistController)
         registerController(ScreenState.M3uPlaylistSongs::class.java, playlistController)
         registerController(ScreenState.SmartPlaylistSongs::class.java, playlistController)

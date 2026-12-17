@@ -309,6 +309,7 @@ class MainActivity : Activity(), InputRouter.VolumeAdjuster {
     lateinit var playlistController: PlaylistController
     lateinit var coverFlowController: CoverFlowController
     lateinit var audiobookCoverFlowController: CoverFlowController
+    lateinit var serverCoverFlowController: CoverFlowController
     fun isCoverFlowControllerInitialized(): Boolean = ::coverFlowController.isInitialized
     lateinit var playerController: PlayerController
     lateinit var equalizerController: EqualizerController
@@ -727,7 +728,7 @@ class MainActivity : Activity(), InputRouter.VolumeAdjuster {
     fun syncCurrentScreenState(state: ScreenState) {
         currentScreenState = when (state) {
             is ScreenState.MainMenu -> STATE_MENU
-            is ScreenState.CoverFlow, is ScreenState.AudiobookCoverFlow -> STATE_COVERFLOW
+            is ScreenState.CoverFlow, is ScreenState.AudiobookCoverFlow, is ScreenState.ServerCoverFlow -> STATE_COVERFLOW
             is ScreenState.Browser -> {
                 when (state.mode) {
                     is BrowserMode.CoverFlow -> STATE_COVERFLOW
@@ -1335,9 +1336,11 @@ class MainActivity : Activity(), InputRouter.VolumeAdjuster {
                 if (route != null) {
                     if (route.seriesDirectory == null) t("Audiobook Series") else route.seriesDirectory.name
                 } else {
-                    val total = uniqueAlbumList.size
+                    val isServer = NavigationManager.getInstance().currentState is ScreenState.ServerCoverFlow
+                    val total = if (isServer) serverBrowserController.coverFlow.items.size else uniqueAlbumList.size
                     if (total > 0 && ::coverFlowController.isInitialized) {
-                        com.themoon.y1.controllers.coverflow.CoverFlowTitle.format(t("Cover Flow"), coverFlowController.currentCoverFlowIndex + 1, total,
+                        val shown = if (isServer) serverCoverFlowController else coverFlowController
+                        com.themoon.y1.controllers.coverflow.CoverFlowTitle.format(t("Cover Flow"), shown.currentCoverFlowIndex + 1, total,
                             setting(Prefs.COVER_FLOW_COUNT))
                     } else t("Cover Flow")
                 }

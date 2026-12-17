@@ -131,8 +131,9 @@ class DownloadStore(val dir: File, private val server: String) {
     }
 
     /**
-     * The server has [content] for the list [key] now. New songs go in the queue. A song that is gone stays for one more
-     * sync, because a server can miss songs for a moment, or for good when not [removes]. An empty answer for a list with songs changes nothing.
+     * The server has [content] for the list [key] now. New songs go in the queue. A song that is gone from a playlist that
+     * syncs by itself goes at once. One of an album stays for one more sync, because a server can miss songs for a
+     * moment. With [removes] false, all stay. An empty answer for a list with songs changes nothing.
      */
     @Synchronized
     fun sync(key: String, content: List<ServerSong>, now: Long, removes: Boolean = true) {
@@ -142,7 +143,7 @@ class DownloadStore(val dir: File, private val server: String) {
         for (s in content) want(s, now)
         val ids = content.map { it.id }.distinct()
         val gone = old.songs - ids.toSet()
-        val stay = if (removes) gone.filter { it !in old.missing } else gone
+        val stay = if (!removes) gone else if (old.auto) emptyList() else gone.filter { it !in old.missing }
         // Not counted while nothing is removed: turning it on later starts with the first time
         lists[key] = old.copy(songs = ids + stay, missing = if (removes) stay.toSet() else emptySet(), misses = 0)
         dropUnwantedEntries()

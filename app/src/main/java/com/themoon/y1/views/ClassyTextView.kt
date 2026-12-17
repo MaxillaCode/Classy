@@ -166,6 +166,8 @@ open class ClassyTextView @JvmOverloads constructor(
         val m = Marquee.of(this) ?: return false
         if (!Marquee.running(m) || l.lineCount != 1 || l.getParagraphDirection(0) != Layout.DIR_LEFT_TO_RIGHT) return false
         val voff = Marquee.verticalOffset(this) ?: return false
+        // Centred text has room at its left in the very wide layout of a single line; the view is scrolled over it
+        val left = l.getLineLeft(0)
         val lw = Math.ceil(l.getLineWidth(0).toDouble()).toInt()
         val lh = l.height
         if (lw <= 0 || lh <= 0 || lw + 2 * PAD > canvas.maximumBitmapWidth || lh > canvas.maximumBitmapHeight) return false
@@ -176,7 +178,7 @@ open class ClassyTextView @JvmOverloads constructor(
             paint.color = currentTextColor
             sw.setBitmap(b)
             val n = sw.save()
-            sw.translate(PAD.toFloat(), 0f)
+            sw.translate(PAD - left, 0f)
             l.draw(sw)
             sw.restoreToCount(n)
             sw.setBitmap(null)
@@ -192,7 +194,7 @@ open class ClassyTextView @JvmOverloads constructor(
         tint.color = currentTextColor or OPAQUE
         val n = canvas.save()
         canvas.clipRect(clipLeft, clipTop, clipRight, clipBottom)
-        canvas.translate(compoundPaddingLeft.toFloat(), (extendedPaddingTop + voff).toFloat())
+        canvas.translate(compoundPaddingLeft + left, (extendedPaddingTop + voff).toFloat())
         val dx = -Marquee.scroll(m)
         canvas.drawBitmap(line.bitmap, dx + line.x0, 0f, tint)
         if (Marquee.ghost(m)) canvas.drawBitmap(line.bitmap, dx + Marquee.ghostOffset(m).toInt() + line.x0, 0f, tint)

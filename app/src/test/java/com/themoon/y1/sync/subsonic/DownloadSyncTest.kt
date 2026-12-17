@@ -55,28 +55,28 @@ class DownloadSyncTest {
     private fun songsOf(kind: DownloadList.Kind, id: String) = store.list(DownloadList.keyOf(kind, id))?.songs
 
     @Test
-    fun anAutomaticPlaylist_getsNewSongs_andLosesGoneOnesTheSecondTime() {
+    fun anAutomaticPlaylist_getsNewSongs_andLosesGoneOnesAtOnce() {
         store.put(PLAYLIST, "p", "Road", "", listOf(song("1"), song("2")), 1, auto = true)
         downloadAll()
         lists["p"] = listOf(song("2"), song("3"))
         sync()
-        assertEquals(listOf("2", "3", "1"), songsOf(PLAYLIST, "p"))
-        assertEquals("3", store.next(emptySet())!!.id)
-        sync()
         assertEquals(listOf("2", "3"), songsOf(PLAYLIST, "p"))
+        assertEquals("3", store.next(emptySet())!!.id)
         assertEquals(1, store.deleteUnwanted { it.delete() })
     }
 
     @Test
-    fun aSongThatComesBack_stays() {
-        store.put(PLAYLIST, "p", "Road", "", listOf(song("1"), song("2")), 1, auto = true)
+    fun anAlbumSongThatComesBack_stays_andOneThatDoesNot_goesTheSecondTime() {
+        store.put(ALBUM, "p", "Road", "", listOf(song("1"), song("2")), 1)
         lists["p"] = listOf(song("2"))
         sync()
         lists["p"] = listOf(song("1"), song("2"))
         sync()
         lists["p"] = listOf(song("2"))
         sync()
-        assertEquals(listOf("2", "1"), songsOf(PLAYLIST, "p"))
+        assertEquals(listOf("2", "1"), songsOf(ALBUM, "p"))
+        sync()
+        assertEquals(listOf("2"), songsOf(ALBUM, "p"))
     }
 
     @Test
@@ -112,8 +112,9 @@ class DownloadSyncTest {
         repeat(3) { DownloadSync.run(store, library, 1, removes = false) }
         assertEquals(listOf("2", "3", "1"), songsOf(PLAYLIST, "p"))
         assertEquals(0 to 5, store.counts())
-        sync() // on again: the first time
-        assertEquals(listOf("2", "3", "1"), songsOf(PLAYLIST, "p"))
+        sync() // on again
+        assertEquals(listOf("2", "3"), songsOf(PLAYLIST, "p"))
+        assertNotNull(songsOf(ALBUM, "a"))
     }
 
     @Test
@@ -161,7 +162,7 @@ class DownloadSyncTest {
 
     @Test
     fun aRestart_keepsTheSyncState() {
-        store.put(PLAYLIST, "p", "Road", "", listOf(song("1"), song("2")), 1, auto = true)
+        store.put(ALBUM, "p", "Road", "", listOf(song("1"), song("2")), 1)
         lists["p"] = listOf(song("2"))
         sync()
         store.save()

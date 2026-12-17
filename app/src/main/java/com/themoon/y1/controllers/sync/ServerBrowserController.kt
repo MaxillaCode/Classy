@@ -20,12 +20,18 @@ import com.themoon.y1.managers.AudioPlayerManager
 import com.themoon.y1.managers.Plurals
 import com.themoon.y1.managers.Texts
 import com.themoon.y1.managers.Unplayable
+import com.themoon.y1.models.SortName
+import com.themoon.y1.navigation.NavigationManager
 import com.themoon.y1.navigation.ScreenState
 import com.themoon.y1.navigation.ServerLevel
+import com.themoon.y1.sync.subsonic.CompleteAlbums
 import com.themoon.y1.sync.subsonic.DownloadList
 import com.themoon.y1.sync.subsonic.DownloadStore
 import com.themoon.y1.sync.subsonic.OfflineLibrary
+import com.themoon.y1.sync.subsonic.ServerAlbum
+import com.themoon.y1.sync.subsonic.ServerAlbumFlow
 import com.themoon.y1.sync.subsonic.ServerDownloads
+import com.themoon.y1.sync.subsonic.ServerLibrary
 import com.themoon.y1.sync.subsonic.ServerListCache
 import com.themoon.y1.sync.subsonic.ServerRow
 import com.themoon.y1.sync.subsonic.ServerRows
@@ -74,6 +80,15 @@ class ServerBrowserController(
     /** The rows of the offline list that shows, or null for a list of the server or a menu. */
     private var offlineShown: List<ServerRow>? = null
 
+    /** The albums that Cover Flow shows ([ScreenState.ServerCoverFlow]). */
+    val coverFlow = ServerAlbumFlow()
+
+    /** The [listStamp] and the time of the albums in [coverFlow]. */
+    private var coverFlowOf = "" to 0L
+
+    /** Changes with all that changes the lists. */
+    private fun listStamp() = "${provider.stamp()} ${provider.completeOnly}"
+
     private val downloads: ServerDownloads get() = ServerDownloads.getInstance(activity)
 
     override fun onEnter(state: ScreenState) {
@@ -82,7 +97,7 @@ class ServerBrowserController(
         adapter = null
         offlineShown = null
         downloads.onChange = ::onDownloadsChanged
-        cache.use(provider.stamp())
+        cache.use(listStamp())
         val menu = menuRows(level)
         val kept = cache.get(level)
         when {
@@ -159,7 +174,10 @@ class ServerBrowserController(
                 val lists = if (offline) listOf(ServerLevel.Playlists, ServerLevel.Artists, ServerLevel.Albums, ServerLevel.Songs)
                 else listOf(ServerLevel.Playlists, ServerLevel.Artists, ServerLevel.Albums, ServerLevel.Newest, ServerLevel.Favorites)
                 val (here, all) = downloads.store()?.counts() ?: (0 to 0)
-                lists.map(::menuRow) + listOf(
+                lists.flatMap {
+                    val row = menuRow(it)
+                    if (it == ServerLevel.Albums) listOf(row, RowSpec(localize("Cover Flow"), onClick = { openCoverFlow() })) else listOf(row)
+                } + listOf(
                     RowSpec(localize("Downloads"), RowLook.VALUE, value = if (here == all) "$here" else "$here/$all",
                         opens = true, onClick = { open(ScreenState.Server(ServerLevel.Downloads)) }),
                     RowSpec(localize("Offline Mode"), RowLook.VALUE, value = onOff(provider.offline, localize), onClick = { toggleOffline() }),
@@ -172,6 +190,56 @@ class ServerBrowserController(
         ServerLevel.Downloads -> downloadRows()
         ServerLevel.Favorites -> listOf(ServerLevel.FavoriteSongs, ServerLevel.FavoriteAlbums, ServerLevel.FavoriteArtists).map(::menuRow)
         else -> null
+    }
+
+    /** The lists of the server, with only the complete albums when [completeOnly]. Worker thread. */
+    private fun serverLibrary(completeOnly: Boolean): ServerLibrary {
+        val client = provider.client()
+        val library = SubsonicLibrary { method, params -> client.call(method, *params) }
+        if (!completeOnly) return library
+        val incomplete = client.incompleteAlbums()
+        if (incomplete == null) {
+            activity.runOnUiThread { Notice.error(activity, localize("Complete albums need the API key sign-in of Aurral.")) }
+            return library
+        }
+        return CompleteAlbums(library, incomplete)
+    }
+
+    /** Aurral → Cover Flow: loads the albums, then opens it. Back while they load cancels. */
+    private fun openCoverFlow() {
+        if (downloads.isOffline()) {
+            coverFlow.set(flowOrder(downloads.store()?.let { OfflineLibrary(it).albums() }.orEmpty()))
+            coverFlowOf = "" to 0L
+            return open(ScreenState.ServerCoverFlow)
+        }
+        val stamp = listStamp()
+        val now = SystemClock.elapsedRealtime()
+        if (coverFlowOf.first == stamp && now - coverFlowOf.second < ServerListCache.MAX_AGE_MS) return open(ScreenState.ServerCoverFlow)
+        var isCancelled = false
+        val key = ActionScreens.open(ActionScreens.Spec(localize("Cover Flow"), listOf(localize("Loading...")), onCancel = { isCancelled = true }))
+        Thread({
+            val result = try {
+                Result.success(flowOrder(serverLibrary(provider.completeOnly).albums()))
+            } catch (e: Throwable) { // also an OutOfMemoryError of a very large library
+                Result.failure(e)
+            }
+            activity.runOnUiThread {
+                if (isCancelled) return@runOnUiThread
+                ActionScreens.close(key)
+                result.onSuccess {
+                    coverFlow.set(it)
+                    coverFlowOf = stamp to SystemClock.elapsedRealtime()
+                    open(ScreenState.ServerCoverFlow)
+                }
+                result.onFailure { Notice.error(activity, subsonicErrorText(it, localize)) }
+            }
+        }, "y1-server-flow").start()
+    }
+
+    /** The order of Cover Flow: by artist, then by album. */
+    private fun flowOrder(albums: List<ServerAlbum>): List<ServerAlbum> {
+        val names = SortName.order()
+        return albums.sortedWith(compareBy(names) { a: ServerAlbum -> a.artist }.thenBy(names) { it.name })
     }
 
     private fun toggleOffline() {
@@ -253,13 +321,11 @@ class ServerBrowserController(
     private fun load(level: ServerLevel) {
         screen.show(ListSpec(titleOf(level), listOf(RowSpec(localize("Loading..."), RowLook.INFO))))
         val mine = ++request
-        val stamp = provider.stamp()
-        val p = provider
+        val stamp = listStamp()
         Thread({
             val result = try {
-                val client = p.client()
-                val library = SubsonicLibrary { method, params -> client.call(method, *params) }
-                Result.success(ServerRows.load(level, library, ::songCount, localize("Flow")))
+                val onlyAlbums = level == ServerLevel.Albums || level == ServerLevel.Newest
+                Result.success(ServerRows.load(level, serverLibrary(onlyAlbums && provider.completeOnly), ::songCount, localize("Flow")))
             } catch (e: Throwable) { // also an OutOfMemoryError of a very large library: a message, not a crash
                 Result.failure(e)
             }
@@ -344,6 +410,14 @@ class ServerBrowserController(
                 }
             } else {
                 actions += ActionScreens.Action(localize("Sync Automatically")) { downloadList(list, auto = true) }
+            }
+        }
+        // Only for the lists that it changes
+        if (!downloads.isOffline() && (shown == ServerLevel.Albums || shown == ServerLevel.Newest)) {
+            actions += ActionScreens.Action(localize(if (provider.completeOnly) "Show All Albums" else "Show Complete Albums Only")) {
+                provider.completeOnly = !provider.completeOnly
+                val level = NavigationManager.getInstance().currentState as? ScreenState.Server
+                if (level != null) onEnter(level)
             }
         }
         if (isThere) actions += ActionScreens.Action(localize("Remove Download")) { confirmRemove(list.name, list.key) }

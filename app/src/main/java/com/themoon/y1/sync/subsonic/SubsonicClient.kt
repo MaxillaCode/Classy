@@ -187,26 +187,53 @@ class SubsonicClient(baseUrl: String, private val auth: SubsonicAuth, trust: Pin
      * (another server, or a sign-in with no API key). This is the API of Aurral, not of Subsonic.
      */
     fun hasPlay(startedMs: Long): Boolean? {
-        val key = (auth as? SubsonicAuth.ApiKey)?.params?.first()?.second ?: return null
         if (startedMs <= 0) return null
         for (page in 0 until HISTORY_PAGES) {
-            val url = base.newBuilder().query(null).fragment(null).addPathSegment("api").addPathSegment("play-events")
-                .addQueryParameter("limit", "$HISTORY_PAGE").addQueryParameter("offset", "${page * HISTORY_PAGE}").build()
-            val request = Request.Builder().url(url).header("X-Api-Key", key).build()
-            val events = http.newCall(request).apply { timeout().timeout(PLAY_TIMEOUT_S, TimeUnit.SECONDS) }.execute().use { response ->
-                if (response.code() >= 500 || response.code() == 429) throw SubsonicHttpException(response.code())
-                val text = response.body()?.takeIf { response.isSuccessful }?.let { String(Propfind.readLimited(it.byteStream()), Charsets.UTF_8) }
-                try {
-                    JSONObject(text ?: return null).takeIf { it.has("events") }?.list("events") ?: return null
-                } catch (_: JSONException) {
-                    return null
-                }
-            }
+            val events = aurral("play-events", PLAY_TIMEOUT_S, "limit" to "$HISTORY_PAGE", "offset" to "${page * HISTORY_PAGE}")
+                ?.takeIf { it.has("events") }?.list("events") ?: return null
             if (events.any { it.optLong("playedAt") == startedMs }) return true
             // The newest come first: the rest is older than this play
             if (events.size < HISTORY_PAGE || events.last().optLong("playedAt") < startedMs) return false
         }
         return null
+    }
+
+    /**
+     * The keys of the albums of which Aurral knows tracks that it does not have; null when this cannot be asked (as for
+     * [hasPlay]).
+     */
+    fun incompleteAlbums(): Set<String>? {
+        val keys = HashSet<String>()
+        for (page in 1..ALBUM_PAGES) {
+            val answer = aurral("library", CALL_TIMEOUT_S, "kind" to "albums", "status" to "missing", "availableOnly" to "true",
+                "compact" to "true", "pageSize" to "100", "page" to "$page")?.takeIf { it.has("albums") } ?: return null
+            for (a in answer.list("albums")) {
+                // Also looked at here: a version that does not know the status gives all albums
+                if (a.optInt("availableTrackCount") < a.optInt("trackCount")) keys += a.text("identityKey")
+            }
+            if (!answer.optBoolean("hasMore")) break
+        }
+        return keys
+    }
+
+    /**
+     * Asks [method] of the own API of Aurral. Null with no API key, or when the server does not have it (a server that is
+     * not Aurral). Throws when it does not answer.
+     */
+    private fun aurral(method: String, timeoutS: Long, vararg query: Pair<String, String>): JSONObject? {
+        val key = (auth as? SubsonicAuth.ApiKey)?.params?.first()?.second ?: return null
+        val url = base.newBuilder().query(null).fragment(null).addPathSegment("api").addPathSegment(method)
+            .apply { for ((name, value) in query) addQueryParameter(name, value) }.build()
+        val request = Request.Builder().url(url).header("X-Api-Key", key).build()
+        return http.newCall(request).apply { timeout().timeout(timeoutS, TimeUnit.SECONDS) }.execute().use { response ->
+            if (response.code() >= 500 || response.code() == 429) throw SubsonicHttpException(response.code())
+            val body = response.body()?.takeIf { response.isSuccessful } ?: return null
+            try {
+                JSONObject(String(Propfind.readLimited(body.byteStream()), Charsets.UTF_8))
+            } catch (_: JSONException) {
+                null
+            }
+        }
     }
 
     private fun formOf(params: Array<out Pair<String, String>>): FormBody {
@@ -241,5 +268,6 @@ class SubsonicClient(baseUrl: String, private val auth: SubsonicAuth, trust: Pin
         private const val PLAY_TIMEOUT_S = 30L
         private const val HISTORY_PAGE = 100
         private const val HISTORY_PAGES = 10
+        private const val ALBUM_PAGES = 200
     }
 }

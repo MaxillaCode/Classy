@@ -102,6 +102,11 @@ class SubsonicUiController(
                 refresh()
             })
         }
+        rows += header(localize("Albums"))
+        rows += value(localize("Complete Albums Only"), onOff(p.completeOnly, localize)) {
+            p.completeOnly = !p.completeOnly
+            refresh()
+        }
         rows += header(localize("Playlists"))
         rows += value(localize("Automatic Sync"), hoursText(p.syncHours)) {
             val all = ServerSyncGate.HOURS

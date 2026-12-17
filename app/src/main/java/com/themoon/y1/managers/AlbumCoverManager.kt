@@ -9,12 +9,14 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.util.LruCache
+import com.themoon.y1.ClassyApplication
 import com.themoon.y1.MainActivity
 import com.themoon.y1.R
 import com.themoon.y1.StoragePaths
 import com.themoon.y1.models.AlbumKey
 import com.themoon.y1.models.SongItem
 import com.themoon.y1.views.Notice
+import com.themoon.y1.sync.subsonic.ServerAlbumArt
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Collections
@@ -338,6 +340,11 @@ class AlbumCoverManager private constructor() {
      * but does not decode and no other source gives one. Worker thread.
      */
     private fun readTrackCover(track: File, readFolders: MutableSet<String>): Bitmap? {
+        if (ServerAlbumArt.isAlbum(track)) {
+            val context = ClassyApplication.appContext ?: return null
+            val data = ServerAlbumArt.read(context, track, THUMB_SIZE) ?: return null
+            return sampledFromBytes(data, THUMB_SIZE, THUMB_SIZE) ?: throw java.io.IOException("cover does not decode")
+        }
         var undecoded: String? = null
         fun decodeFile(file: File): Bitmap? =
             sampledFromFile(file.absolutePath, THUMB_SIZE, THUMB_SIZE).also { if (it == null) undecoded = file.path }

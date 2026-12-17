@@ -184,7 +184,8 @@ class PlayerController(
     }
 
     init {
-        tvPlayerTitle.isSelected = true
+        // Selected: a long text scrolls
+        for (v in listOf(tvPlayerTitle, tvPlayerArtist, tvPlayerAlbum)) v.isSelected = true
         val density = activity.resources.displayMetrics.density
         frameAlbumArt?.setCameraDistance(density * 3500f)
         frameAlbumReflection?.let {
