@@ -13,6 +13,7 @@ import com.themoon.y1.models.ArtistNames
 import com.themoon.y1.models.SongItem
 import com.themoon.y1.navigation.NavigationManager
 import com.themoon.y1.showNowPlaying
+import com.themoon.y1.sync.subsonic.ServerStreams
 import java.io.File
 
 /**
@@ -53,11 +54,14 @@ object NowPlayingContextMenu {
             if (main != null && main.currentPlaylist.size > 1) {
                 rows += ActionScreens.Action(localize("Queue"), opensList = true) { showQueue(main) }
             }
-            rows += ActionScreens.Action(if (isFavorite) localize("Remove from Favorites") else localize("Add to Favorites")) {
-                onToggleFavorite()
+            // Favorites and playlists hold files: not for a song that streams from the server
+            if (!ServerStreams.isStream(songFile.path)) {
+                rows += ActionScreens.Action(if (isFavorite) localize("Remove from Favorites") else localize("Add to Favorites")) {
+                    onToggleFavorite()
+                }
+                rows += ActionScreens.Action(localize("Add to On-The-Go")) { onAddToOnTheGo(songFile) }
+                rows += ActionScreens.Action(localize("Add to Playlist")) { onAddToPlaylist(songFile) }
             }
-            rows += ActionScreens.Action(localize("Add to On-The-Go")) { onAddToOnTheGo(songFile) }
-            rows += ActionScreens.Action(localize("Add to Playlist")) { onAddToPlaylist(songFile) }
             if (songItem != null) {
                 if (songItem.album.isNotEmpty()) {
                     rows += ActionScreens.Action(localize("Browse Album")) { onBrowseAlbum(songItem.album) }
